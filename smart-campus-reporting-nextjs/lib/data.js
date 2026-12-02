@@ -2,6 +2,15 @@ import 'server-only';
 import { db } from './supabase';
 import { ACTIVE_STATUSES } from './constants';
 
+function inFilter(query, column, values) {
+  const list = (values || []).filter((v) => v !== null && v !== undefined && v !== '');
+  if (list.length === 0) return query;
+  const encoded = list
+    .map((v) => (typeof v === 'number' ? String(v) : `"${String(v).replace(/"/g, '\\"')}"`))
+    .join(',');
+  return query.filter(column, 'in', `(${encoded})`);
+}
+
 export function photoUrl(report) {
   if (!report?.id) return '';
   return `/api/photo/${report.id}`;
@@ -83,19 +92,22 @@ async function reportMaps(rows) {
 
   const [facilities, users, priorities, parents] = await Promise.all([
     facilityIds.length
-      ? db
-          .from('facilities')
-          .select('*, category:facility_categories(*), location:locations(*)')
-          .in('id', facilityIds)
+      ? inFilter(
+          db
+            .from('facilities')
+            .select('*, category:facility_categories(*), location:locations(*)'),
+          'id',
+          facilityIds,
+        )
       : Promise.resolve({ data: [] }),
     userIds.length
-      ? db.from('users').select('id, name, username, email, role_id').in('id', userIds)
+      ? inFilter(db.from('users').select('id, name, username, email, role_id'), 'id', userIds)
       : Promise.resolve({ data: [] }),
     priorityIds.length
-      ? db.from('priorities').select('*').in('id', priorityIds)
+      ? inFilter(db.from('priorities').select('*'), 'id', priorityIds)
       : Promise.resolve({ data: [] }),
     parentIds.length
-      ? db.from('reports').select('id, ticket_no, status').in('id', parentIds)
+      ? inFilter(db.from('reports').select('id, ticket_no, status'), 'id', parentIds)
       : Promise.resolve({ data: [] }),
   ]);
 
@@ -124,10 +136,11 @@ export async function hydrateReports(rows) {
 export async function attachSupporterCounts(rows) {
   if (!rows || rows.length === 0) return [];
   const ids = rows.map((row) => row.id);
-  const { data } = await db
-    .from('report_supporters')
-    .select('report_id')
-    .in('report_id', ids);
+  const { data } = await inFilter(
+    db.from('report_supporters').select('report_id'),
+    'report_id',
+    ids,
+  );
 
   const counts = {};
   for (const row of data || []) {
@@ -187,10 +200,11 @@ export async function getReportBundle(report) {
   const matchedIds = [...new Set(checkRows.map((row) => row.matched_report_id).filter(Boolean))];
   let matchedMap = new Map();
   if (matchedIds.length) {
-    const { data } = await db
-      .from('reports')
-      .select('id, ticket_no, status')
-      .in('id', matchedIds);
+    const { data } = await inFilter(
+      db.from('reports').select('id, ticket_no, status'),
+      'id',
+      matchedIds,
+    );
     matchedMap = new Map((data || []).map((row) => [row.id, row]));
   }
 
@@ -225,10 +239,11 @@ async function applyCommonFilters(query, filters) {
 
       const locationIds = [...new Set((locations || []).map((row) => row.id))];
       if (locationIds.length > 0) {
-        const { data: byLocation } = await db
-          .from('facilities')
-          .select('id')
-          .in('location_id', locationIds);
+        const { data: byLocation } = await inFilter(
+          db.from('facilities').select('id'),
+          'location_id',
+          locationIds,
+        );
         facilityIds = [...new Set([...facilityIds, ...(byLocation || []).map((row) => row.id)])];
       }
 
@@ -268,7 +283,7 @@ export async function getReportsPage(filters = {}, { page = 1, perPage = 10 } = 
       return { items: [], total: 0, page, perPage };
     }
     if (facilityIds.length > 0) {
-      query = query.in('facility_id', facilityIds);
+      query = inFilter(query, 'facility_id', facilityIds);
     }
   }
 
@@ -289,14 +304,14 @@ export async function getReportsPage(filters = {}, { page = 1, perPage = 10 } = 
       return { items: [], total: 0, page, perPage };
     }
     if (filters.ids.length > 0) {
-      query = query.in('id', filters.ids);
+      query = inFilter(query, 'id', filters.ids);
     }
   }
 
   if (filters.status === 'aktif') {
-    query = query.in('status', ACTIVE_STATUSES);
+    query = inFilter(query, 'status', ACTIVE_STATUSES);
   } else if (filters.status === 'selesai') {
-    query = query.in('status', ['selesai', 'closed']);
+    query = inFilter(query, 'status', ['selesai', 'closed']);
   }
 
   if (filters.excludeMerged) query = query.neq('status', 'digabung');
@@ -399,16 +414,17 @@ export async function getDuplicateChecksPage(filters = {}, { page = 1, perPage =
 
   const [facilities, users, reports] = await Promise.all([
     facilityIds.length
-      ? db
-          .from('facilities')
-          .select('*, location:locations(*)')
-          .in('id', facilityIds)
+      ? inFilter(
+          db.from('facilities').select('*, location:locations(*)'),
+          'id',
+          facilityIds,
+        )
       : Promise.resolve({ data: [] }),
     userIds.length
-      ? db.from('users').select('id, name, username').in('id', userIds)
+      ? inFilter(db.from('users').select('id, name, username'), 'id', userIds)
       : Promise.resolve({ data: [] }),
     reportIds.length
-      ? db.from('reports').select('id, ticket_no, status').in('id', reportIds)
+      ? inFilter(db.from('reports').select('id, ticket_no, status'), 'id', reportIds)
       : Promise.resolve({ data: [] }),
   ]);
 
