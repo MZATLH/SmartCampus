@@ -38,7 +38,7 @@ export default async function PelaporDashboard({ searchParams }) {
     ? await db
         .from('reports')
         .select('*')
-        .in('id', supportedIds)
+        .filter('id', 'in', '(' + supportedIds.join(',') + ')')
         .order('created_at', { ascending: false })
         .limit(4)
     : { data: [] };

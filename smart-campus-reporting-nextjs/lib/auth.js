@@ -2,7 +2,7 @@ import 'server-only';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { SignJWT, jwtVerify } from 'jose';
-import { db } from './supabase';
+import { assertDb, db } from './supabase';
 import { ROLE_DASHBOARDS } from './constants';
 
 export const SESSION_COOKIE = 'scr_session';
@@ -85,7 +85,8 @@ export async function getCurrentUser() {
     .eq('id', payload.sub)
     .maybeSingle();
 
-  if (error || !data || !data.is_active) return null;
+  assertDb(error, 'Gagal memeriksa akun di Supabase.');
+  if (!data || !data.is_active) return null;
   return shapeUser(data);
 }
 
@@ -113,6 +114,6 @@ export async function getUserByUsername(username) {
     .eq('username', String(username || '').trim().toLowerCase())
     .maybeSingle();
 
-  if (error) return null;
+  assertDb(error, 'Gagal mencari akun di Supabase.');
   return data;
 }

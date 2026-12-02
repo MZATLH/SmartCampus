@@ -2,6 +2,20 @@ import 'server-only';
 import { db } from './supabase';
 import { ACTIVE_STATUSES } from './constants';
 
+function inFilter(query, column, values) {
+  const list = (values || []).filter((value) => value !== null && value !== undefined && value !== '');
+  if (list.length === 0) return query;
+
+  const encoded = list
+    .map((value) =>
+      typeof value === 'number'
+        ? String(value)
+        : '"' + String(value).replace(/"/g, '\\"') + '"',
+    )
+    .join(',');
+  return query.filter(column, 'in', '(' + encoded + ')');
+}
+
 export function photoUrl(report) {
   if (!report?.id) return '';
   return `/api/photo/${report.id}`;
@@ -83,19 +97,28 @@ async function reportMaps(rows) {
 
   const [facilities, users, priorities, parents] = await Promise.all([
     facilityIds.length
-      ? db
-          .from('facilities')
-          .select('*, category:facility_categories(*), location:locations(*)')
-          .in('id', facilityIds)
+      ? inFilter(
+          db
+            .from('facilities')
+            .select('*, category:facility_categories(*), location:locations(*)'),
+          'id',
+          facilityIds,
+        )
       : Promise.resolve({ data: [] }),
     userIds.length
-      ? db.from('users').select('id, name, username, email, role_id').in('id', userIds)
+      ? db
+          .from('users')
+          .select('id, name, username, email, role_id')
+          .filter('id', 'in', '(' + userIds.join(',') + ')')
       : Promise.resolve({ data: [] }),
     priorityIds.length
-      ? db.from('priorities').select('*').in('id', priorityIds)
+      ? db.from('priorities').select('*').filter('id', 'in', '(' + priorityIds.join(',') + ')')
       : Promise.resolve({ data: [] }),
     parentIds.length
-      ? db.from('reports').select('id, ticket_no, status').in('id', parentIds)
+      ? db
+          .from('reports')
+          .select('id, ticket_no, status')
+          .filter('id', 'in', '(' + parentIds.join(',') + ')')
       : Promise.resolve({ data: [] }),
   ]);
 
@@ -127,7 +150,7 @@ export async function attachSupporterCounts(rows) {
   const { data } = await db
     .from('report_supporters')
     .select('report_id')
-    .in('report_id', ids);
+    .filter('report_id', 'in', '(' + ids.join(',') + ')');
 
   const counts = {};
   for (const row of data || []) {
@@ -190,7 +213,7 @@ export async function getReportBundle(report) {
     const { data } = await db
       .from('reports')
       .select('id, ticket_no, status')
-      .in('id', matchedIds);
+      .filter('id', 'in', '(' + matchedIds.join(',') + ')');
     matchedMap = new Map((data || []).map((row) => [row.id, row]));
   }
 
@@ -228,7 +251,7 @@ async function applyCommonFilters(query, filters) {
         const { data: byLocation } = await db
           .from('facilities')
           .select('id')
-          .in('location_id', locationIds);
+          .filter('location_id', 'in', '(' + locationIds.join(',') + ')');
         facilityIds = [...new Set([...facilityIds, ...(byLocation || []).map((row) => row.id)])];
       }
 
@@ -268,7 +291,7 @@ export async function getReportsPage(filters = {}, { page = 1, perPage = 10 } = 
       return { items: [], total: 0, page, perPage };
     }
     if (facilityIds.length > 0) {
-      query = query.in('facility_id', facilityIds);
+      query = query.filter('facility_id', 'in', '(' + facilityIds.join(',') + ')');
     }
   }
 
@@ -289,14 +312,14 @@ export async function getReportsPage(filters = {}, { page = 1, perPage = 10 } = 
       return { items: [], total: 0, page, perPage };
     }
     if (filters.ids.length > 0) {
-      query = query.in('id', filters.ids);
+      query = query.filter('id', 'in', '(' + filters.ids.join(',') + ')');
     }
   }
 
   if (filters.status === 'aktif') {
-    query = query.in('status', ACTIVE_STATUSES);
+    query = query.filter('status', 'in', '(' + ACTIVE_STATUSES.join(',') + ')');
   } else if (filters.status === 'selesai') {
-    query = query.in('status', ['selesai', 'closed']);
+    query = query.filter('status', 'in', '(selesai,closed)');
   }
 
   if (filters.excludeMerged) query = query.neq('status', 'digabung');
@@ -393,3 +416,65 @@ export async function getDuplicateChecksPage(filters = {}, { page = 1, perPage =
   const rows = data || [];
   const facilityIds = [...new Set(rows.map((row) => row.facility_id).filter(Boolean))];
   const userIds = [...new Set(rows.map((row) => row.user_id).filter(Boolean))];
+  const reportIds = [
+    ...new Set(rows.flatMap((row) => [row.report_id, row.matched_report_id]).filter(Boolean)),
+  ];
+
+  const [facilities, users, reports] = await Promise.all([
+    facilityIds.length
+      ? inFilter(
+          db.from('facilities').select('*, location:locations(*)'),
+          'id',
+          facilityIds,
+        )
+      : Promise.resolve({ data: [] }),
+    userIds.length
+      ? inFilter(db.from('users').select('id, name, username'), 'id', userIds)
+      : Promise.resolve({ data: [] }),
+    reportIds.length
+      ? inFilter(db.from('reports').select('id, ticket_no, status'), 'id', reportIds)
+      : Promise.resolve({ data: [] }),
+  ]);
+
+  const facilityMap = new Map((facilities.data || []).map((row) => [row.id, row]));
+  const userMap = new Map((users.data || []).map((row) => [row.id, row]));
+  const reportMap = new Map((reports.data || []).map((row) => [row.id, row]));
+
+  return {
+    items: rows.map((row) => ({
+      ...row,
+      facility: facilityMap.get(row.facility_id) || null,
+      user: userMap.get(row.user_id) || null,
+      report: reportMap.get(row.report_id) || null,
+      matchedReport: reportMap.get(row.matched_report_id) || null,
+    })),
+    total: count || 0,
+    page,
+    perPage,
+  };
+}
+
+export async function getDuplicateSummary() {
+  const [total, confirmed, suspected, failed] = await Promise.all([
+    db.from('duplicate_checks').select('id', { count: 'exact', head: true }),
+    db
+      .from('duplicate_checks')
+      .select('id', { count: 'exact', head: true })
+      .eq('decision', 'DUPLIKAT_TERKONFIRMASI'),
+    db
+      .from('duplicate_checks')
+      .select('id', { count: 'exact', head: true })
+      .eq('decision', 'DUPLIKAT_DUGAAN'),
+    db
+      .from('duplicate_checks')
+      .select('id', { count: 'exact', head: true })
+      .eq('decision', 'CEK_AI_GAGAL'),
+  ]);
+
+  return {
+    total: total.count || 0,
+    confirmed: confirmed.count || 0,
+    suspected: suspected.count || 0,
+    failed: failed.count || 0,
+  };
+}

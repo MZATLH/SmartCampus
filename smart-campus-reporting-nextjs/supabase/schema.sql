@@ -23,13 +23,32 @@ create table if not exists public.users (
   username varchar(60) not null unique,
   name varchar(255) not null,
   email varchar(255) not null unique,
-  password_hash varchar(255) not null,
+  password varchar(255) not null,
+  remember_token varchar(100),
   role_id bigint not null references public.roles(id) on delete restrict,
   is_active boolean not null default true,
   email_verified_at timestamptz,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+-- Existing Laravel/Supabase installations already use users.password.
+-- Rename the old Next.js-only column when upgrading so both apps share hashes.
+do $$
+begin
+  if exists (
+    select 1
+    from information_schema.columns
+    where table_schema = 'public' and table_name = 'users' and column_name = 'password_hash'
+  ) and not exists (
+    select 1
+    from information_schema.columns
+    where table_schema = 'public' and table_name = 'users' and column_name = 'password'
+  ) then
+    alter table public.users rename column password_hash to password;
+  end if;
+end;
+$$;
 
 create table if not exists public.facility_categories (
   id bigserial primary key,

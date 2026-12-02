@@ -81,7 +81,7 @@ async function runDuplicateCheck({ user, facility, description, excludeReportId 
     .from('reports')
     .select('*')
     .eq('facility_id', facility.id)
-    .in('status', ACTIVE_STATUSES)
+    .filter('status', 'in', '(' + ACTIVE_STATUSES.join(',') + ')')
     .order('created_at', { ascending: false })
     .limit(Math.max(1, MAX_CANDIDATES));
 

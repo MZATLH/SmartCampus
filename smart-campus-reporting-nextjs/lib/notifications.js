@@ -110,7 +110,7 @@ export async function notifyWatchers(report) {
     await db
       .from('report_subscriptions')
       .update({ notified_at: new Date().toISOString() })
-      .in('id', ids);
+      .filter('id', 'in', '(' + ids.join(',') + ')');
   }
 
   return ids.length;
@@ -147,7 +147,7 @@ export async function deliverDue(limit = 25) {
   const { data: rows } = await db
     .from('notifications')
     .select('*, user:users(id, name, email), report:reports(ticket_no)')
-    .in('status', ['pending', 'failed'])
+      .filter('status', 'in', '(pending,failed)')
     .or(`next_retry_at.is.null,next_retry_at.lte.${now}`)
     .order('id')
     .limit(limit);

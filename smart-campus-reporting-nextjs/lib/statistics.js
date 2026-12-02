@@ -81,10 +81,16 @@ export async function getStatistics({ from = '', to = '', categoryId = '', locat
     )
     .order('created_at');
 
-  if (facilityIds) reportQuery = reportQuery.in('facility_id', facilityIds);
+  if (facilityIds) {
+    const values = '(' + facilityIds.join(',') + ')';
+    reportQuery = reportQuery.filter('facility_id', 'in', values);
+  }
 
   let checkQuery = db.from('duplicate_checks').select('id, decision, created_at, facility_id');
-  if (facilityIds) checkQuery = checkQuery.in('facility_id', facilityIds);
+  if (facilityIds) {
+    const values = '(' + facilityIds.join(',') + ')';
+    checkQuery = checkQuery.filter('facility_id', 'in', values);
+  }
 
   const [{ data: reportRows }, { data: checkRows }] = await Promise.all([
     reportQuery,

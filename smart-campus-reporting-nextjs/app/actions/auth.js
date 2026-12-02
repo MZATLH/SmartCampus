@@ -69,7 +69,7 @@ export async function loginAction(formData) {
     fail(INVALID);
   }
 
-  const valid = await bcrypt.compare(password, user.password_hash || '');
+  const valid = await bcrypt.compare(password, user.password || '');
   if (!valid) {
     hitAttempt(throttleKey);
     fail(INVALID);
@@ -133,7 +133,7 @@ export async function registerAction(formData) {
 
   if (!role) fail('Peran Pelapor belum tersedia. Jalankan seed database terlebih dahulu.', back);
 
-  const passwordHash = await bcrypt.hash(password, 10);
+  const passwordHash = await bcrypt.hash(password, 12);
 
   const { data: created, error } = await db
     .from('users')
@@ -141,7 +141,7 @@ export async function registerAction(formData) {
       name,
       username,
       email,
-      password_hash: passwordHash,
+      password: passwordHash,
       role_id: role.id,
       is_active: true,
       created_at: new Date().toISOString(),

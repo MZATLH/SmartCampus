@@ -56,13 +56,13 @@ export async function createAccountAction(formData) {
 
   if (duplicate) go(back, 'error', 'Username atau email sudah dipakai.');
 
-  const passwordHash = await bcrypt.hash(password, 10);
+  const passwordHash = await bcrypt.hash(password, 12);
 
   const { error } = await db.from('users').insert({
     username,
     name,
     email,
-    password_hash: passwordHash,
+    password: passwordHash,
     role_id: roleId,
     is_active: isActive,
     created_at: new Date().toISOString(),
@@ -122,7 +122,7 @@ export async function updateAccountAction(formData) {
     is_active: self ? true : isActive,
   };
 
-  if (password) attributes.password_hash = await bcrypt.hash(password, 10);
+  if (password) attributes.password = await bcrypt.hash(password, 12);
 
   const { error } = await db.from('users').update(attributes).eq('id', id);
   if (error) go(back, 'error', `Akun gagal diperbarui: ${fail(error)}`);
@@ -316,7 +316,7 @@ export async function deleteFacilityAction(formData) {
     .from('reports')
     .select('id', { count: 'exact', head: true })
     .eq('facility_id', id)
-    .in('status', ['pending', 'diproses']);
+    .filter('status', 'in', '(pending,diproses)');
 
   if ((activeCount || 0) > 0) {
     go(

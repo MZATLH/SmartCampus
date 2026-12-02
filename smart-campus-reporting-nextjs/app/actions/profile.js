@@ -47,17 +47,17 @@ export async function updatePasswordAction(formData) {
 
   const { data: row } = await db
     .from('users')
-    .select('password_hash')
+    .select('password')
     .eq('id', user.id)
     .maybeSingle();
 
-  const valid = await bcrypt.compare(current, row?.password_hash || '');
+  const valid = await bcrypt.compare(current, row?.password || '');
   if (!valid) go('error', 'Kata sandi saat ini salah.');
 
-  const passwordHash = await bcrypt.hash(password, 10);
+  const passwordHash = await bcrypt.hash(password, 12);
   const { error } = await db
     .from('users')
-    .update({ password_hash: passwordHash })
+    .update({ password: passwordHash })
     .eq('id', user.id);
 
   if (error) go('error', `Kata sandi gagal diperbarui: ${error.message}`);

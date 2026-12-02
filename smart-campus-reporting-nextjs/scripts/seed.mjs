@@ -222,12 +222,12 @@ async function seedUsers() {
 
     if (existing) continue;
 
-    const passwordHash = await bcrypt.hash(user.password, 10);
+    const passwordHash = await bcrypt.hash(user.password, 12);
     const { error: insertError } = await db.from('users').insert({
       username: user.username,
       name: user.name,
       email: user.email,
-      password_hash: passwordHash,
+      password: passwordHash,
       role_id: roleId.get(user.role),
       is_active: true,
       email_verified_at: new Date().toISOString(),
