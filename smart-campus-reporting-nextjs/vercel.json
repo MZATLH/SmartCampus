@@ -2,7 +2,8 @@
   "crons": [
     {
       "path": "/api/cron/run",
-      "schedule": "*/15 * * * *"
+      "schedule": "0 0 * * *"
     }
-  ]
+  ],
+  "framework": "nextjs"
 }
