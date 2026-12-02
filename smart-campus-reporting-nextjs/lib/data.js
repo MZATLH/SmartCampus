@@ -1,0 +1,452 @@
+import 'server-only';
+import { db } from './supabase';
+import { ACTIVE_STATUSES } from './constants';
+
+export function photoUrl(report) {
+  if (!report?.id) return '';
+  return `/api/photo/${report.id}`;
+}
+
+function cleanSearch(value) {
+  return String(value || '')
+    .replace(/[,()%*]/g, ' ')
+    .trim();
+}
+
+export async function getRoles() {
+  const { data } = await db.from('roles').select('*').order('level');
+  return data || [];
+}
+
+export async function getCategories() {
+  const { data } = await db.from('facility_categories').select('*').order('name');
+  return data || [];
+}
+
+export async function getLocations() {
+  const { data } = await db.from('locations').select('*').order('name');
+  return data || [];
+}
+
+export async function getFacilities({ activeOnly = false } = {}) {
+  let query = db
+    .from('facilities')
+    .select('*, category:facility_categories(*), location:locations(*)')
+    .order('name');
+
+  if (activeOnly) query = query.eq('is_active', true);
+
+  const { data } = await query;
+  return data || [];
+}
+
+export async function getPriorities() {
+  const { data } = await db.from('priorities').select('*').order('weight');
+  return data || [];
+}
+
+export async function getUserById(id) {
+  const { data } = await db
+    .from('users')
+    .select('id, name, username, email, role_id, is_active, created_at, role:roles(id, name, level)')
+    .eq('id', id)
+    .maybeSingle();
+  if (!data) return null;
+  return { ...data, role_name: data.role?.name ?? null };
+}
+
+export async function getUsersPage({ page = 1, perPage = 12 } = {}) {
+  const from = (Math.max(1, page) - 1) * perPage;
+  const { data, count } = await db
+    .from('users')
+    .select('*, role:roles(id, name, level)', { count: 'exact' })
+    .order('created_at', { ascending: false })
+    .range(from, from + perPage - 1);
+
+  return {
+    items: (data || []).map((row) => ({ ...row, role_name: row.role?.name ?? null })),
+    total: count || 0,
+  };
+}
+
+async function reportMaps(rows) {
+  const facilityIds = [...new Set(rows.map((row) => row.facility_id).filter(Boolean))];
+  const userIds = [
+    ...new Set(
+      rows.flatMap((row) => [row.reporter_id, row.reviewed_by]).filter(Boolean),
+    ),
+  ];
+  const priorityIds = [...new Set(rows.map((row) => row.priority_id).filter(Boolean))];
+  const parentIds = [
+    ...new Set(rows.flatMap((row) => [row.parent_id, row.suspected_parent_id]).filter(Boolean)),
+  ];
+
+  const [facilities, users, priorities, parents] = await Promise.all([
+    facilityIds.length
+      ? db
+          .from('facilities')
+          .select('*, category:facility_categories(*), location:locations(*)')
+          .in('id', facilityIds)
+      : Promise.resolve({ data: [] }),
+    userIds.length
+      ? db.from('users').select('id, name, username, email, role_id').in('id', userIds)
+      : Promise.resolve({ data: [] }),
+    priorityIds.length
+      ? db.from('priorities').select('*').in('id', priorityIds)
+      : Promise.resolve({ data: [] }),
+    parentIds.length
+      ? db.from('reports').select('id, ticket_no, status').in('id', parentIds)
+      : Promise.resolve({ data: [] }),
+  ]);
+
+  return {
+    facilityMap: new Map((facilities.data || []).map((row) => [row.id, row])),
+    userMap: new Map((users.data || []).map((row) => [row.id, row])),
+    priorityMap: new Map((priorities.data || []).map((row) => [row.id, row])),
+    parentMap: new Map((parents.data || []).map((row) => [row.id, row])),
+  };
+}
+
+export async function hydrateReports(rows) {
+  if (!rows || rows.length === 0) return [];
+  const maps = await reportMaps(rows);
+
+  return rows.map((row) => ({
+    ...row,
+    facility: maps.facilityMap.get(row.facility_id) || null,
+    reporter: maps.userMap.get(row.reporter_id) || null,
+    priority: maps.priorityMap.get(row.priority_id) || null,
+    parent: maps.parentMap.get(row.parent_id) || null,
+    suspected_parent: maps.parentMap.get(row.suspected_parent_id) || null,
+  }));
+}
+
+export async function attachSupporterCounts(rows) {
+  if (!rows || rows.length === 0) return [];
+  const ids = rows.map((row) => row.id);
+  const { data } = await db
+    .from('report_supporters')
+    .select('report_id')
+    .in('report_id', ids);
+
+  const counts = {};
+  for (const row of data || []) {
+    counts[row.report_id] = (counts[row.report_id] || 0) + 1;
+  }
+
+  return rows.map((row) => ({ ...row, supporters_count: counts[row.id] || 0 }));
+}
+
+export async function getReportById(id) {
+  const { data } = await db.from('reports').select('*').eq('id', id).maybeSingle();
+  if (!data) return null;
+  const [report] = await hydrateReports([data]);
+  return report;
+}
+
+export async function getReportByTicket(ticket) {
+  const { data } = await db
+    .from('reports')
+    .select('*')
+    .eq('ticket_no', ticket)
+    .maybeSingle();
+  if (!data) return null;
+  const [report] = await hydrateReports([data]);
+  return report;
+}
+
+export async function getReportBundle(report) {
+  if (!report) return null;
+
+  const [supporters, logs, feedback, checks, merged, parent, suspectedParent] =
+    await Promise.all([
+      db
+        .from('report_supporters')
+        .select('*, user:users(id, name, username)')
+        .eq('report_id', report.id)
+        .order('created_at'),
+      db
+        .from('report_status_logs')
+        .select('*, actor:users!changed_by(id, name, username)')
+        .eq('report_id', report.id)
+        .order('id'),
+      db.from('feedback').select('*').eq('report_id', report.id).maybeSingle(),
+      db
+        .from('duplicate_checks')
+        .select('*')
+        .eq('report_id', report.id)
+        .order('id', { ascending: false }),
+      db.from('reports').select('*').eq('parent_id', report.id).order('created_at'),
+      report.parent_id ? getReportById(report.parent_id) : Promise.resolve(null),
+      report.suspected_parent_id ? getReportById(report.suspected_parent_id) : Promise.resolve(null),
+    ]);
+
+  const mergedReports = await hydrateReports(merged.data || []);
+  const checkRows = checks.data || [];
+
+  const matchedIds = [...new Set(checkRows.map((row) => row.matched_report_id).filter(Boolean))];
+  let matchedMap = new Map();
+  if (matchedIds.length) {
+    const { data } = await db
+      .from('reports')
+      .select('id, ticket_no, status')
+      .in('id', matchedIds);
+    matchedMap = new Map((data || []).map((row) => [row.id, row]));
+  }
+
+  return {
+    ...report,
+    supporters: supporters.data || [],
+    statusLogs: logs.data || [],
+    feedback: feedback.data || null,
+    duplicateChecks: checkRows.map((row) => ({
+      ...row,
+      matchedReport: matchedMap.get(row.matched_report_id) || null,
+    })),
+    mergedReports,
+    parent,
+    suspectedParent,
+  };
+}
+
+async function applyCommonFilters(query, filters) {
+  if (filters.q) {
+    const search = cleanSearch(filters.q);
+    if (search) {
+      const [{ data: byName }, { data: locations }] = await Promise.all([
+        db.from('facilities').select('id').ilike('name', `%${search}%`),
+        db
+          .from('locations')
+          .select('id')
+          .or(`name.ilike.%${search}%,building.ilike.%${search}%`),
+      ]);
+
+      let facilityIds = [...new Set((byName || []).map((row) => row.id))];
+
+      const locationIds = [...new Set((locations || []).map((row) => row.id))];
+      if (locationIds.length) {
+        const { data: byLocation } = await db
+          .from('facilities')
+          .select('id')
+          .in('location_id', locationIds);
+        facilityIds = [...new Set([...facilityIds, ...(byLocation || []).map((row) => row.id)])];
+      }
+
+      let clause = `ticket_no.ilike.%${search}%,description.ilike.%${search}%,location_detail.ilike.%${search}%`;
+      if (facilityIds.length) clause += `,facility_id.in.(${facilityIds.join(',')})`;
+
+      query = query.or(clause);
+    }
+  }
+
+  if (filters.status && !['aktif', 'selesai', 'semua'].includes(filters.status)) {
+    query = query.eq('status', filters.status);
+  }
+  if (filters.priority_id) query = query.eq('priority_id', filters.priority_id);
+  if (filters.facility_id) query = query.eq('facility_id', filters.facility_id);
+  if (filters.needs_review) query = query.eq('needs_review', true);
+  if (filters.from) query = query.gte('created_at', `${filters.from}T00:00:00.000+07:00`);
+  if (filters.to) query = query.lte('created_at', `${filters.to}T23:59:59.999+07:00`);
+
+  return query;
+}
+
+export async function getReportsPage(filters = {}, { page = 1, perPage = 10 } = {}) {
+  const from = (Math.max(1, page) - 1) * perPage;
+  let query = db.from('reports').select('*', { count: 'exact' });
+
+  query = await applyCommonFilters(query, filters);
+
+  if (filters.category_id) {
+    const { data: scoped } = await db
+      .from('facilities')
+      .select('id')
+      .eq('category_id', filters.category_id);
+
+    const facilityIds = [...new Set((scoped || []).map((row) => row.id))];
+    if (facilityIds.length === 0) {
+      return { items: [], total: 0, page, perPage };
+    }
+    query = query.in('facility_id', facilityIds);
+  }
+
+  if (filters.reporterOrSupported) {
+    const { data: supported } = await db
+      .from('report_supporters')
+      .select('report_id')
+      .eq('user_id', filters.reporterOrSupported);
+
+    const ids = [...new Set((supported || []).map((row) => row.report_id))];
+    let orClause = `reporter_id.eq.${filters.reporterOrSupported}`;
+    if (ids.length) orClause += `,id.in.(${ids.join(',')})`;
+    query = query.or(orClause);
+  }
+
+  if (filters.ids) {
+    if (filters.ids.length === 0) {
+      return { items: [], total: 0, page, perPage };
+    }
+    query = query.in('id', filters.ids);
+  }
+
+  if (filters.status === 'aktif') {
+    query = query.in('status', ACTIVE_STATUSES);
+  } else if (filters.status === 'selesai') {
+    query = query.in('status', ['selesai', 'closed']);
+  }
+
+  if (filters.excludeMerged) query = query.neq('status', 'digabung');
+
+  const { data, count } = await query
+    .order('created_at', { ascending: false })
+    .range(from, from + perPage - 1);
+
+  let items = await hydrateReports(data || []);
+  items = await attachSupporterCounts(items);
+
+  return { items, total: count || 0, page, perPage };
+}
+
+export async function getPublicReports(filters = {}, pagination = {}) {
+  return getReportsPage(
+    { ...filters, excludeMerged: true },
+    { perPage: 12, ...pagination },
+  );
+}
+
+export async function getNotifications(userId, { page = 1, perPage = 10 } = {}) {
+  const from = (Math.max(1, page) - 1) * perPage;
+  const { data, count } = await db
+    .from('notifications')
+    .select('*, report:reports(id, ticket_no, status)', { count: 'exact' })
+    .eq('user_id', userId)
+    .order('created_at', { ascending: false })
+    .range(from, from + perPage - 1);
+
+  return { items: data || [], total: count || 0, page, perPage };
+}
+
+export async function getUnreadCount(userId) {
+  const { count } = await db
+    .from('notifications')
+    .select('id', { count: 'exact', head: true })
+    .eq('user_id', userId)
+    .is('read_at', null);
+  return count || 0;
+}
+
+export async function getRecentNotifications(userId, limit = 5) {
+  const { data } = await db
+    .from('notifications')
+    .select('id, title, body, read_at, report_id, created_at')
+    .eq('user_id', userId)
+    .order('created_at', { ascending: false })
+    .limit(limit);
+  return data || [];
+}
+
+export async function getDuplicateCheck(id) {
+  const { data } = await db
+    .from('duplicate_checks')
+    .select('*')
+    .eq('id', id)
+    .maybeSingle();
+  if (!data) return null;
+
+  const [facilityRes, matchedRes] = await Promise.all([
+    data.facility_id
+      ? db
+          .from('facilities')
+          .select('*, category:facility_categories(*), location:locations(*)')
+          .eq('id', data.facility_id)
+          .maybeSingle()
+      : Promise.resolve({ data: null }),
+    data.matched_report_id ? getReportById(data.matched_report_id) : Promise.resolve(null),
+  ]);
+
+  return {
+    ...data,
+    facility: facilityRes.data || null,
+    matchedReport: matchedRes || null,
+  };
+}
+
+export async function getDuplicateChecksPage(filters = {}, { page = 1, perPage = 15 } = {}) {
+  const from = (Math.max(1, page) - 1) * perPage;
+  let query = db.from('duplicate_checks').select('*', { count: 'exact' });
+
+  if (filters.decision) query = query.eq('decision', filters.decision);
+  if (filters.ai_status === 'sukses') query = query.is('ai_error', null);
+  if (filters.ai_status === 'gagal') query = query.not('ai_error', 'is', null);
+  if (filters.facility_id) query = query.eq('facility_id', filters.facility_id);
+  if (filters.from) query = query.gte('created_at', `${filters.from}T00:00:00.000+07:00`);
+  if (filters.to) query = query.lte('created_at', `${filters.to}T23:59:59.999+07:00`);
+
+  const { data, count } = await query
+    .order('id', { ascending: false })
+    .range(from, from + perPage - 1);
+
+  const rows = data || [];
+  const facilityIds = [...new Set(rows.map((row) => row.facility_id).filter(Boolean))];
+  const userIds = [...new Set(rows.map((row) => row.user_id).filter(Boolean))];
+  const reportIds = [
+    ...new Set(rows.flatMap((row) => [row.report_id, row.matched_report_id]).filter(Boolean)),
+  ];
+
+  const [facilities, users, reports] = await Promise.all([
+    facilityIds.length
+      ? db
+          .from('facilities')
+          .select('*, location:locations(*)')
+          .in('id', facilityIds)
+      : Promise.resolve({ data: [] }),
+    userIds.length
+      ? db.from('users').select('id, name, username').in('id', userIds)
+      : Promise.resolve({ data: [] }),
+    reportIds.length
+      ? db.from('reports').select('id, ticket_no, status').in('id', reportIds)
+      : Promise.resolve({ data: [] }),
+  ]);
+
+  const facilityMap = new Map((facilities.data || []).map((row) => [row.id, row]));
+  const userMap = new Map((users.data || []).map((row) => [row.id, row]));
+  const reportMap = new Map((reports.data || []).map((row) => [row.id, row]));
+
+  return {
+    items: rows.map((row) => ({
+      ...row,
+      facility: facilityMap.get(row.facility_id) || null,
+      user: userMap.get(row.user_id) || null,
+      report: reportMap.get(row.report_id) || null,
+      matchedReport: reportMap.get(row.matched_report_id) || null,
+    })),
+    total: count || 0,
+    page,
+    perPage,
+  };
+}
+
+export async function getDuplicateSummary() {
+  const [total, confirmed, suspected, failed] = await Promise.all([
+    db.from('duplicate_checks').select('id', { count: 'exact', head: true }),
+    db
+      .from('duplicate_checks')
+      .select('id', { count: 'exact', head: true })
+      .eq('decision', 'DUPLIKAT_TERKONFIRMASI'),
+    db
+      .from('duplicate_checks')
+      .select('id', { count: 'exact', head: true })
+      .eq('decision', 'DUPLIKAT_DUGAAN'),
+    db
+      .from('duplicate_checks')
+      .select('id', { count: 'exact', head: true })
+      .eq('decision', 'CEK_AI_GAGAL'),
+  ]);
+
+  return {
+    total: total.count || 0,
+    confirmed: confirmed.count || 0,
+    suspected: suspected.count || 0,
+    failed: failed.count || 0,
+  };
+}
