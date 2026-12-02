@@ -267,7 +267,9 @@ export async function getReportsPage(filters = {}, { page = 1, perPage = 10 } = 
     if (facilityIds.length === 0) {
       return { items: [], total: 0, page, perPage };
     }
-    query = query.in('facility_id', facilityIds);
+    if (facilityIds.length > 0) {
+      query = query.in('facility_id', facilityIds);
+    }
   }
 
   if (filters.reporterOrSupported) {
@@ -286,7 +288,9 @@ export async function getReportsPage(filters = {}, { page = 1, perPage = 10 } = 
     if (filters.ids.length === 0) {
       return { items: [], total: 0, page, perPage };
     }
-    query = query.in('id', filters.ids);
+    if (filters.ids.length > 0) {
+      query = query.in('id', filters.ids);
+    }
   }
 
   if (filters.status === 'aktif') {
