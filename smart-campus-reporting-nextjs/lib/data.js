@@ -224,7 +224,7 @@ async function applyCommonFilters(query, filters) {
       let facilityIds = [...new Set((byName || []).map((row) => row.id))];
 
       const locationIds = [...new Set((locations || []).map((row) => row.id))];
-      if (locationIds.length) {
+      if (locationIds.length > 0) {
         const { data: byLocation } = await db
           .from('facilities')
           .select('id')

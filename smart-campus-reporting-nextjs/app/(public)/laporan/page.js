@@ -39,11 +39,11 @@ export default async function PublicReportsPage({ searchParams }) {
     db
       .from('reports')
       .select('id', { count: 'exact', head: true })
-      .in('status', ['pending', 'diproses']),
+      .filter('status', 'in', '("pending","diproses")'),
     db
       .from('reports')
       .select('id', { count: 'exact', head: true })
-      .in('status', ['selesai', 'closed']),
+      .filter('status', 'in', '("selesai","closed")'),
   ]);
 
   const counts = {
