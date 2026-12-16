@@ -7,7 +7,17 @@ export default async function PublicLayout({ children }) {
   const user = await getCurrentUser();
 
   return (
-    <div className="min-h-full bg-slate-50 text-slate-900">
+    <div className="relative min-h-full overflow-x-hidden bg-slate-50 text-slate-900">
+      {/* Ornamen lingkaran biru halus */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed -right-24 top-20 h-72 w-72 rounded-full bg-[#153363]/[0.06]"
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed -bottom-24 -left-24 h-80 w-80 rounded-full bg-[#2342F5]/[0.05]"
+      />
+
       <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/90 backdrop-blur">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
           <Link href="/" className="inline-block">
@@ -37,9 +47,9 @@ export default async function PublicLayout({ children }) {
         </div>
       </header>
 
-      <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6">{children}</main>
+      <main className="relative z-10 mx-auto max-w-6xl px-4 py-8 sm:px-6">{children}</main>
 
-      <footer className="border-t border-slate-200 bg-white">
+      <footer className="relative z-10 border-t border-slate-200 bg-white">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 px-4 py-5 text-xs text-slate-400 sm:px-6">
           <p>Smart Campus Reporting</p>
           <p>{new Date().getFullYear()}</p>
