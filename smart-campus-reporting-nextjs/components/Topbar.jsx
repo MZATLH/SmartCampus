@@ -82,7 +82,7 @@ export default function Topbar({ title, subtitle, actions }) {
             <div className="absolute right-0 mt-2 w-80 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl">
               <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
                 <p className="text-sm font-semibold text-slate-900">Notifikasi</p>
-                <Link href="/notifications" className="text-xs font-semibold text-indigo-600">
+                <Link href="/notifications" className="text-xs font-semibold text-[#153363] hover:underline">
                   Lihat semua
                 </Link>
               </div>
