@@ -77,30 +77,20 @@ export default async function PelaporDashboard({ searchParams }) {
       }
     >
       <div className="space-y-6">
-        <div className="rounded-3xl bg-gradient-to-r from-indigo-600 via-indigo-600 to-sky-500 px-6 py-7 text-white shadow-lg shadow-indigo-200">
-          <div className="flex flex-wrap items-center justify-between gap-5">
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-indigo-100">
-                Selamat datang kembali
-              </p>
-              <h2 className="mt-1 text-2xl font-black">{user.name}</h2>
-              <p className="mt-1 text-sm text-indigo-100">
-                {active > 0
-                  ? `Anda memiliki ${active} laporan aktif yang sedang ditangani.`
-                  : 'Tidak ada laporan aktif. Laporkan kerusakan agar segera ditangani.'}
-              </p>
-            </div>
-            <div className="flex gap-3">
-              <div className="rounded-2xl bg-white/10 px-5 py-3 text-center backdrop-blur">
-                <p className="text-2xl font-black">{total}</p>
-                <p className="text-[11px] uppercase tracking-wide text-indigo-100">Laporan</p>
-              </div>
-              <div className="rounded-2xl bg-white/10 px-5 py-3 text-center backdrop-blur">
-                <p className="text-2xl font-black">{supported}</p>
-                <p className="text-[11px] uppercase tracking-wide text-indigo-100">Dukungan</p>
-              </div>
-            </div>
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h2 className="text-xl font-bold tracking-tight text-slate-900">
+              Selamat datang, {user.name}
+            </h2>
+            <p className="mt-1 text-sm text-slate-500">
+              {active > 0
+                ? `Anda memiliki ${active} laporan aktif yang sedang ditangani (Total ${total} laporan).`
+                : `Tidak ada laporan aktif. Laporkan kerusakan agar segera ditangani.`}
+            </p>
           </div>
+          <Link href="/pelapor/reports/create" className="btn-primary">
+            <Icon name="plus" className="h-4 w-4" /> Buat Laporan Baru
+          </Link>
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">

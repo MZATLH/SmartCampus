@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import Icon from './Icon';
+import { BrandLogo } from './Logo';
 import { ROLE_LABELS } from '@/lib/constants';
 import { initials } from '@/lib/format';
 import { logoutAction } from '@/app/actions/auth';
@@ -46,21 +47,13 @@ export default function Sidebar({ user, unread = 0 }) {
 
       <aside
         id="app-sidebar"
-        className={`fixed inset-y-0 left-0 z-40 flex w-72 flex-col bg-slate-900 text-white transition-transform duration-200 lg:static lg:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-40 flex w-72 flex-col bg-[#153363] text-white transition-transform duration-200 lg:static lg:translate-x-0 ${
           open ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
-        <div className="flex items-center justify-between gap-3 px-5 py-5">
-          <Link href="/" className="flex items-center gap-3">
-            <span className="grid h-10 w-10 place-items-center rounded-xl bg-indigo-500 text-lg font-black shadow-lg shadow-indigo-900/40">
-              SC
-            </span>
-            <span className="leading-tight">
-              <span className="block text-sm font-bold tracking-wide">Smart Campus</span>
-              <span className="block text-[11px] font-medium uppercase tracking-[0.18em] text-slate-400">
-                Reporting
-              </span>
-            </span>
+        <div className="flex items-center justify-between gap-3 border-b border-white/10 px-5 py-5">
+          <Link href="/" className="min-w-0">
+            <BrandLogo variant="dark" subtitle={ROLE_LABELS[role] || 'Portal Fasilitas'} size={36} />
           </Link>
           <button
             type="button"
