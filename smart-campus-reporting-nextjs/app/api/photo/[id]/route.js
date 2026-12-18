@@ -9,13 +9,15 @@ export async function GET(request, { params }) {
   if (!user) return new NextResponse('Unauthorized', { status: 401 });
 
   const { id } = await params;
+  const type = request.nextUrl.searchParams.get('type');
   const { data: report } = await db
     .from('reports')
-    .select('id, reporter_id, photo_path')
+    .select('id, reporter_id, photo_path, completion_photo_path')
     .eq('id', id)
     .maybeSingle();
 
-  if (!report?.photo_path) return new NextResponse('Not found', { status: 404 });
+  const photoPath = type === 'completion' ? report?.completion_photo_path : report?.photo_path;
+  if (!photoPath) return new NextResponse('Not found', { status: 404 });
 
   let allowed = ['sarpras', 'superadmin'].includes(user.role_name) || report.reporter_id === user.id;
 
@@ -33,7 +35,7 @@ export async function GET(request, { params }) {
 
   const { data: signed, error } = await db.storage
     .from(storageBucket)
-    .createSignedUrl(report.photo_path, 120);
+    .createSignedUrl(photoPath, 120);
 
   if (error || !signed?.signedUrl) {
     return new NextResponse('Foto tidak tersedia.', { status: 404 });

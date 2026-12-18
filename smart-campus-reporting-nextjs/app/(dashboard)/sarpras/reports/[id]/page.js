@@ -4,11 +4,12 @@ import PageShell from '@/components/PageShell';
 import Icon from '@/components/Icon';
 import StatusBadge from '@/components/StatusBadge';
 import ResultBadge from '@/components/ResultBadge';
+import SarprasStatusForm from '@/components/SarprasStatusForm';
 import { requireUser } from '@/lib/auth';
 import { getPriorities, getReportBundle, getReportById } from '@/lib/data';
 import { AI_STATUSES, NEXT_STATUSES, statusLabel } from '@/lib/constants';
 import { formatLongDateTime, initials, percent } from '@/lib/format';
-import { priorityAction, statusAction } from '@/app/actions/sarpras';
+import { priorityAction } from '@/app/actions/sarpras';
 
 export const metadata = { title: 'Kelola Laporan' };
 
@@ -22,6 +23,16 @@ export default async function SarprasReportDetail({ params, searchParams }) {
 
   const [report, priorities] = await Promise.all([getReportBundle(base), getPriorities()]);
   const nextStatuses = NEXT_STATUSES[report.status] || [];
+  const nextStatusOptions = nextStatuses
+    .filter((status) => status !== 'digabung')
+    .map((status) => ({ value: status, label: statusLabel(status) }));
+  const maxPhotoMb = Math.round((Number(process.env.REPORT_MAX_PHOTO_KB || 5120) / 1024) * 10) / 10;
+  const completionLog =
+    [...report.statusLogs].reverse().find((log) => log.to_status === 'selesai') || null;
+  const processingLog =
+    [...report.statusLogs]
+      .reverse()
+      .find((log) => log.to_status === 'diproses' && log.note) || null;
 
   return (
     <PageShell
@@ -86,6 +97,21 @@ export default async function SarprasReportDetail({ params, searchParams }) {
                 </p>
               </div>
 
+              {report.status === 'diproses' && processingLog?.note && (
+                <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-4">
+                  <p className="text-xs font-bold uppercase tracking-wide text-blue-700">
+                    Catatan petugas
+                  </p>
+                  <p className="mt-1.5 whitespace-pre-line text-sm text-slate-700">
+                    {processingLog.note}
+                  </p>
+                  <p className="mt-1.5 text-[11px] text-slate-500">
+                    {formatLongDateTime(processingLog.created_at)}
+                    {processingLog.actor?.name ? ` · oleh ${processingLog.actor.name}` : ''}
+                  </p>
+                </div>
+              )}
+
               <dl className="grid gap-4 sm:grid-cols-2">
                 <div>
                   <dt className="text-xs font-semibold uppercase tracking-wide text-slate-400">
@@ -140,6 +166,51 @@ export default async function SarprasReportDetail({ params, searchParams }) {
               </dl>
             </div>
           </div>
+
+          {(report.completion_photo_path || report.completion_note) && (
+            <div className="card overflow-hidden">
+              <div className="card-header">
+                <div className="flex items-center gap-2">
+                  <h2 className="font-semibold text-slate-900">
+                    Bukti penyelesaian &amp; catatan petugas
+                  </h2>
+                  <span className="badge border-emerald-200 bg-emerald-100 text-emerald-800">
+                    Selesai
+                  </span>
+                </div>
+                {report.completed_at && (
+                  <span className="text-xs text-slate-400">
+                    {formatLongDateTime(report.completed_at)}
+                  </span>
+                )}
+              </div>
+              <div className="card-body space-y-4">
+                {report.completion_photo_path && (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={`/api/photo/${report.id}?type=completion`}
+                    alt={`Foto bukti penyelesaian ${report.ticket_no}`}
+                    className="max-h-[24rem] w-full rounded-xl border border-slate-200 object-cover"
+                  />
+                )}
+                {report.completion_note && (
+                  <div className="rounded-xl border border-emerald-200/70 bg-emerald-50/60 p-4">
+                    <p className="text-xs font-bold uppercase tracking-wide text-emerald-700">
+                      Catatan petugas
+                    </p>
+                    <p className="mt-1.5 whitespace-pre-line text-sm leading-relaxed text-slate-700">
+                      {report.completion_note}
+                    </p>
+                    {completionLog?.actor?.name && (
+                      <p className="mt-2 text-[11px] text-slate-500">
+                        oleh {completionLog.actor.name}
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
 
           <div className="card">
             <div className="card-header">
@@ -240,38 +311,13 @@ export default async function SarprasReportDetail({ params, searchParams }) {
                 </form>
               )}
 
-              {nextStatuses.length > 0 ? (
-                <form
-                  action={statusAction}
-                  className={`space-y-2 ${
-                    report.status === 'pending' ? 'border-t border-slate-100 pt-5' : ''
-                  }`}
-                >
-                  <input type="hidden" name="report_id" value={report.id} />
-                  <label htmlFor="status" className="label">
-                    Ubah status
-                  </label>
-                  <select id="status" name="status" className="input" required defaultValue="">
-                    <option value="">Pilih status tujuan…</option>
-                    {nextStatuses
-                      .filter((status) => status !== 'digabung')
-                      .map((status) => (
-                        <option key={status} value={status}>
-                          {statusLabel(status)}
-                        </option>
-                      ))}
-                  </select>
-                  <textarea
-                    name="note"
-                    rows={2}
-                    maxLength={1000}
-                    className="input"
-                    placeholder="Catatan tindakan (opsional)"
-                  />
-                  <button type="submit" className="btn-primary w-full">
-                    Perbarui Status
-                  </button>
-                </form>
+              {nextStatusOptions.length > 0 ? (
+                <SarprasStatusForm
+                  reportId={report.id}
+                  currentStatus={report.status}
+                  nextStatuses={nextStatusOptions}
+                  maxPhotoMb={maxPhotoMb}
+                />
               ) : (
                 <p className="rounded-xl bg-slate-50 p-3 text-sm text-slate-500">
                   Tidak ada transisi status yang tersedia untuk status saat ini.

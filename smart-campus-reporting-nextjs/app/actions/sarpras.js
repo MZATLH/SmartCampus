@@ -30,7 +30,13 @@ export async function statusAction(formData) {
   const next = String(formData.get('status') || '');
 
   try {
-    await updateStatus(reportId, next, user, formData.get('note'));
+    await updateStatus(
+      reportId,
+      next,
+      user,
+      formData.get('note'),
+      formData.get('completion_photo'),
+    );
     revalidatePath('/', 'layout');
     redirect(
       reportPath(

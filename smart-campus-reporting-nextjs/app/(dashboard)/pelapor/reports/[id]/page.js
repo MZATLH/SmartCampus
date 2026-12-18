@@ -36,6 +36,12 @@ export default async function PelaporReportDetail({ params, searchParams }) {
   const active = ['pending', 'diproses'].includes(report.status);
   const canSupport = !isOwner && active && !isSupporter;
   const canFeedback = isOwner && report.status === 'selesai' && !report.feedback;
+  const completionLog =
+    [...report.statusLogs].reverse().find((log) => log.to_status === 'selesai') || null;
+  const processingLog =
+    [...report.statusLogs]
+      .reverse()
+      .find((log) => log.to_status === 'diproses' && log.note) || null;
 
   return (
     <PageShell
@@ -89,6 +95,21 @@ export default async function PelaporReportDetail({ params, searchParams }) {
                   {report.description}
                 </p>
               </div>
+
+              {report.status === 'diproses' && processingLog?.note && (
+                <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-4">
+                  <p className="text-xs font-bold uppercase tracking-wide text-blue-700">
+                    Catatan petugas
+                  </p>
+                  <p className="mt-1.5 whitespace-pre-line text-sm text-slate-700">
+                    {processingLog.note}
+                  </p>
+                  <p className="mt-1.5 text-[11px] text-slate-500">
+                    {formatLongDateTime(processingLog.created_at)}
+                    {processingLog.actor?.name ? ` · oleh ${processingLog.actor.name}` : ''}
+                  </p>
+                </div>
+              )}
 
               <dl className="grid gap-4 sm:grid-cols-2">
                 <div>
@@ -155,6 +176,51 @@ export default async function PelaporReportDetail({ params, searchParams }) {
               </dl>
             </div>
           </div>
+
+          {(report.completion_photo_path || report.completion_note) && (
+            <div className="card overflow-hidden">
+              <div className="card-header">
+                <div className="flex items-center gap-2">
+                  <h2 className="font-semibold text-slate-900">
+                    Bukti penyelesaian &amp; catatan petugas
+                  </h2>
+                  <span className="badge border-emerald-200 bg-emerald-100 text-emerald-800">
+                    Selesai
+                  </span>
+                </div>
+                {report.completed_at && (
+                  <span className="text-xs text-slate-400">
+                    {formatLongDateTime(report.completed_at)}
+                  </span>
+                )}
+              </div>
+              <div className="card-body space-y-4">
+                {report.completion_photo_path && (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={`/api/photo/${report.id}?type=completion`}
+                    alt={`Foto bukti penyelesaian ${report.ticket_no}`}
+                    className="max-h-[24rem] w-full rounded-xl border border-slate-200 object-cover"
+                  />
+                )}
+                {report.completion_note && (
+                  <div className="rounded-xl border border-emerald-200/70 bg-emerald-50/60 p-4">
+                    <p className="text-xs font-bold uppercase tracking-wide text-emerald-700">
+                      Catatan petugas
+                    </p>
+                    <p className="mt-1.5 whitespace-pre-line text-sm leading-relaxed text-slate-700">
+                      {report.completion_note}
+                    </p>
+                    {completionLog?.actor?.name && (
+                      <p className="mt-2 text-[11px] text-slate-500">
+                        oleh {completionLog.actor.name}
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
 
           <div className="card">
             <div className="card-header">

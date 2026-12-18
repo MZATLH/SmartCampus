@@ -67,13 +67,17 @@ export async function notifyStatusChanged(report, fromStatus, toStatus, actorId 
 
   const fromLabel = STATUSES[fromStatus]?.label || fromStatus;
   const toLabel = STATUSES[toStatus]?.label || toStatus;
+  const noteSuffix =
+    toStatus === 'selesai' && report.completion_note
+      ? ` Catatan petugas: ${String(report.completion_note).slice(0, 180)}`
+      : '';
 
   for (const userId of ids) {
     await createNotification({
       userId,
       type: 'report_status_changed',
       title: `Status laporan ${report.ticket_no} berubah`,
-      body: `Status berubah dari ${fromLabel} menjadi ${toLabel}.`,
+      body: `Status berubah dari ${fromLabel} menjadi ${toLabel}.${noteSuffix}`,
       reportId: report.id,
       status: 'sent',
     });

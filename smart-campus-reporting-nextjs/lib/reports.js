@@ -26,13 +26,23 @@ function assert(condition, message) {
   if (!condition) throw new Error(message);
 }
 
+function cleanNoteText(value, max = 1000) {
+  const cleaned = String(value || '')
+    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, '')
+    .trim()
+    .slice(0, max);
+  return cleaned || null;
+}
+
 function schemaUpgradeError(error) {
   if (
     error?.code === '42703' ||
     error?.code === '23502' ||
-    /custom_room|custom_facility|facility_id/i.test(String(error?.message || ''))
+    /custom_room|custom_facility|facility_id|completion_photo_path|completion_note/i.test(
+      String(error?.message || ''),
+    )
   ) {
-    return 'Kolom custom_room/custom_facility atau facility_id nullable belum tersedia di Supabase. Jalankan pembaruan pada supabase/schema.sql di SQL Editor terlebih dahulu.';
+    return 'Skema database Supabase belum mutakhir (kolom ruangan "Lainnya" atau bukti penyelesaian belum tersedia). Jalankan pembaruan pada supabase/schema.sql di SQL Editor terlebih dahulu.';
   }
   return error?.message || 'Gagal menyimpan data laporan.';
 }
@@ -537,7 +547,13 @@ export async function assignPriority(reportId, priorityId, actor) {
   });
 }
 
-export async function updateStatus(reportId, nextStatus, actor, note = null) {
+export async function updateStatus(
+  reportId,
+  nextStatus,
+  actor,
+  note = null,
+  completionPhoto = null,
+) {
   const { data: report } = await db.from('reports').select('*').eq('id', reportId).maybeSingle();
   assert(report, 'Laporan tidak ditemukan.');
 
@@ -556,17 +572,59 @@ export async function updateStatus(reportId, nextStatus, actor, note = null) {
     assert(report.priority_id, 'Tetapkan prioritas terlebih dahulu sebelum memproses laporan.');
   }
 
+  const cleanNote = cleanNoteText(note, 1000);
   const attributes = { status: nextStatus };
-  if (nextStatus === 'selesai') attributes.completed_at = new Date().toISOString();
+  let completionPath = null;
 
-  await db.from('reports').update(attributes).eq('id', report.id);
+  if (nextStatus === 'selesai') {
+    assert(cleanNote, 'Catatan petugas wajib diisi saat menyelesaikan laporan.');
+    assert(
+      completionPhoto && typeof completionPhoto.arrayBuffer === 'function' && completionPhoto.size > 0,
+      'Foto bukti penyelesaian wajib diunggah saat menyelesaikan laporan.',
+    );
+    assert(
+      completionPhoto.size <= MAX_PHOTO_KB * 1024,
+      `Ukuran foto bukti penyelesaian maksimal ${MAX_PHOTO_KB / 1024} MB.`,
+    );
+    assert(
+      ['image/jpeg', 'image/png', 'image/webp'].includes(completionPhoto.type),
+      'Foto bukti penyelesaian harus berformat JPG, PNG, atau WEBP.',
+    );
+
+    const extension =
+      (String(completionPhoto.name || 'jpg').split('.').pop() || 'jpg')
+        .toLowerCase()
+        .replace(/[^a-z0-9]/g, '') || 'jpg';
+    const now = new Date();
+    completionPath = `completions/${now.getFullYear()}/${String(now.getMonth() + 1).padStart(2, '0')}/${randomUUID()}.${extension}`;
+
+    const buffer = Buffer.from(await completionPhoto.arrayBuffer());
+    const { error: uploadError } = await db.storage
+      .from(storageBucket)
+      .upload(completionPath, buffer, { contentType: completionPhoto.type, upsert: false });
+
+    assert(
+      !uploadError,
+      `Foto bukti penyelesaian gagal diunggah: ${uploadError?.message || 'coba lagi.'}`,
+    );
+
+    attributes.completed_at = new Date().toISOString();
+    attributes.completion_photo_path = completionPath;
+    attributes.completion_note = cleanNote;
+  }
+
+  const { error: updateError } = await db.from('reports').update(attributes).eq('id', report.id);
+  if (updateError) {
+    await removePhoto(completionPath);
+    throw new Error(schemaUpgradeError(updateError));
+  }
 
   await db.from('report_status_logs').insert({
     report_id: report.id,
     changed_by: actor.id,
     from_status: report.status,
     to_status: nextStatus,
-    note: note ? String(note).slice(0, 1000) : null,
+    note: cleanNote,
     created_at: new Date().toISOString(),
   });
 

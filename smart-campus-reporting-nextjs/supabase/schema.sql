@@ -99,6 +99,8 @@ create table if not exists public.reports (
   description text not null,
   photo_path varchar(500) not null,
   photo_sha256 varchar(64),
+  completion_photo_path varchar(500),
+  completion_note text,
   status varchar(20) not null default 'pending'
     check (status in ('pending', 'diproses', 'selesai', 'closed', 'digabung')),
   idempotency_key varchar(100) not null,
@@ -126,6 +128,8 @@ create index if not exists reports_active_facility_idx
 alter table public.reports alter column facility_id drop not null;
 alter table public.reports add column if not exists custom_room varchar(120);
 alter table public.reports add column if not exists custom_facility varchar(150);
+alter table public.reports add column if not exists completion_photo_path varchar(500);
+alter table public.reports add column if not exists completion_note text;
 
 create index if not exists reports_active_custom_idx
   on public.reports (created_at desc)

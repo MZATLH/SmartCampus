@@ -44,6 +44,9 @@ export default async function PublicReportDetailPage({ params, searchParams }) {
 
   const active = ['pending', 'diproses'].includes(report.status);
   const canSupport = Boolean(user && user.role_name === 'pelapor' && active && !isOwner && !isSupporter);
+  const canViewPhotos = Boolean(
+    user && (isOwner || isSupporter || ['sarpras', 'superadmin'].includes(user.role_name)),
+  );
 
   return (
     <div className="mx-auto max-w-4xl space-y-6">
@@ -99,6 +102,39 @@ export default async function PublicReportDetailPage({ params, searchParams }) {
             </h2>
             <p className="mt-2 text-sm text-slate-700">{report.location_detail}</p>
           </div>
+
+          {(report.completion_note || report.completion_photo_path) && (
+            <div className="space-y-3 rounded-xl border border-emerald-200/70 bg-emerald-50/50 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-xs font-bold uppercase tracking-wide text-emerald-700">
+                  Bukti penyelesaian &amp; catatan petugas
+                </h2>
+                {report.completed_at && (
+                  <span className="text-xs text-slate-400">
+                    {formatDateTime(report.completed_at)}
+                  </span>
+                )}
+              </div>
+              {report.completion_note && (
+                <p className="whitespace-pre-line text-sm leading-relaxed text-slate-700">
+                  {report.completion_note}
+                </p>
+              )}
+              {report.completion_photo_path &&
+                (canViewPhotos ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={`/api/photo/${report.id}?type=completion`}
+                    alt={`Foto bukti penyelesaian ${report.ticket_no}`}
+                    className="max-h-[22rem] w-full rounded-xl border border-slate-200 object-cover"
+                  />
+                ) : (
+                  <p className="text-xs text-slate-500">
+                    Masuk sebagai pelapor atau petugas untuk melihat foto bukti penyelesaian.
+                  </p>
+                ))}
+            </div>
+          )}
 
           <div>
             <h2 className="text-xs font-bold uppercase tracking-wide text-slate-500">
