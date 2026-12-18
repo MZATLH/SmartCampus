@@ -67,8 +67,13 @@ export default async function SarprasReportDetail({ params, searchParams }) {
               <div>
                 <h2 className="text-lg font-bold text-slate-900">{report.facility?.name}</h2>
                 <p className="text-sm text-slate-500">
-                  {report.facility?.location?.name} · {report.facility?.location?.building} ·{' '}
-                  {report.facility?.category?.name}
+                  {[
+                    report.facility?.location?.name,
+                    report.facility?.location?.building,
+                    report.facility?.category?.name,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
                 </p>
               </div>
 

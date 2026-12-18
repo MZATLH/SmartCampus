@@ -91,7 +91,9 @@ create table if not exists public.reports (
   id bigserial primary key,
   ticket_no varchar(30) not null unique,
   reporter_id bigint not null references public.users(id) on delete restrict,
-  facility_id bigint not null references public.facilities(id) on delete restrict,
+  facility_id bigint references public.facilities(id) on delete restrict,
+  custom_room varchar(120),
+  custom_facility varchar(150),
   priority_id bigint references public.priorities(id) on delete restrict,
   location_detail varchar(255) not null,
   description text not null,
@@ -121,6 +123,14 @@ create index if not exists reports_active_facility_idx
   on public.reports (facility_id)
   where status in ('pending', 'diproses');
 
+alter table public.reports alter column facility_id drop not null;
+alter table public.reports add column if not exists custom_room varchar(120);
+alter table public.reports add column if not exists custom_facility varchar(150);
+
+create index if not exists reports_active_custom_idx
+  on public.reports (created_at desc)
+  where facility_id is null and status in ('pending', 'diproses');
+
 create table if not exists public.report_supporters (
   id bigserial primary key,
   report_id bigint not null references public.reports(id) on delete cascade,
@@ -133,7 +143,9 @@ create table if not exists public.report_supporters (
 create table if not exists public.duplicate_checks (
   id bigserial primary key,
   user_id bigint not null references public.users(id) on delete cascade,
-  facility_id bigint not null references public.facilities(id) on delete cascade,
+  facility_id bigint references public.facilities(id) on delete cascade,
+  custom_room varchar(120),
+  custom_facility varchar(150),
   report_id bigint references public.reports(id) on delete set null,
   matched_report_id bigint references public.reports(id) on delete set null,
   candidate_ids jsonb not null default '[]'::jsonb,
@@ -152,6 +164,10 @@ create index if not exists duplicate_checks_facility_idx
   on public.duplicate_checks (facility_id, created_at desc);
 create index if not exists duplicate_checks_decision_idx
   on public.duplicate_checks (decision);
+
+alter table public.duplicate_checks alter column facility_id drop not null;
+alter table public.duplicate_checks add column if not exists custom_room varchar(120);
+alter table public.duplicate_checks add column if not exists custom_facility varchar(150);
 
 create table if not exists public.feedback (
   id bigserial primary key,

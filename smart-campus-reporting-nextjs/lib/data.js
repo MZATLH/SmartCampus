@@ -1,6 +1,6 @@
 import 'server-only';
 import { db } from './supabase';
-import { ACTIVE_STATUSES } from './constants';
+import { ACTIVE_STATUSES, buildVirtualFacility } from './constants';
 
 function inFilter(query, column, values) {
   const list = (values || []).filter((value) => value !== null && value !== undefined && value !== '');
@@ -136,7 +136,9 @@ export async function hydrateReports(rows) {
 
   return rows.map((row) => ({
     ...row,
-    facility: maps.facilityMap.get(row.facility_id) || null,
+    facility:
+      maps.facilityMap.get(row.facility_id) ||
+      buildVirtualFacility(row.custom_facility, row.custom_room),
     reporter: maps.userMap.get(row.reporter_id) || null,
     priority: maps.priorityMap.get(row.priority_id) || null,
     parent: maps.parentMap.get(row.parent_id) || null,
@@ -255,7 +257,7 @@ async function applyCommonFilters(query, filters) {
         facilityIds = [...new Set([...facilityIds, ...(byLocation || []).map((row) => row.id)])];
       }
 
-      let clause = `ticket_no.ilike.%${search}%,description.ilike.%${search}%,location_detail.ilike.%${search}%`;
+      let clause = `ticket_no.ilike.%${search}%,description.ilike.%${search}%,location_detail.ilike.%${search}%,custom_room.ilike.%${search}%,custom_facility.ilike.%${search}%`;
       if (facilityIds.length) clause += `,facility_id.in.(${facilityIds.join(',')})`;
 
       query = query.or(clause);
@@ -393,7 +395,8 @@ export async function getDuplicateCheck(id) {
 
   return {
     ...data,
-    facility: facilityRes.data || null,
+    facility:
+      facilityRes.data || buildVirtualFacility(data.custom_facility, data.custom_room),
     matchedReport: matchedRes || null,
   };
 }
@@ -443,7 +446,9 @@ export async function getDuplicateChecksPage(filters = {}, { page = 1, perPage =
   return {
     items: rows.map((row) => ({
       ...row,
-      facility: facilityMap.get(row.facility_id) || null,
+      facility:
+        facilityMap.get(row.facility_id) ||
+        buildVirtualFacility(row.custom_facility, row.custom_room),
       user: userMap.get(row.user_id) || null,
       report: reportMap.get(row.report_id) || null,
       matchedReport: reportMap.get(row.matched_report_id) || null,

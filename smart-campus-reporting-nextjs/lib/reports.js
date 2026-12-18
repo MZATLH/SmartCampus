@@ -1,7 +1,7 @@
 import 'server-only';
 import { createHash, randomUUID } from 'node:crypto';
 import { db, storageBucket } from './supabase';
-import { ACTIVE_STATUSES, NEXT_STATUSES, STATUSES } from './constants';
+import { ACTIVE_STATUSES, buildVirtualFacility, NEXT_STATUSES, STATUSES } from './constants';
 import { assessDuplicates } from './gemini';
 import {
   createNotification,
@@ -24,6 +24,17 @@ export function normalizeText(value) {
 
 function assert(condition, message) {
   if (!condition) throw new Error(message);
+}
+
+function schemaUpgradeError(error) {
+  if (
+    error?.code === '42703' ||
+    error?.code === '23502' ||
+    /custom_room|custom_facility|facility_id/i.test(String(error?.message || ''))
+  ) {
+    return 'Kolom custom_room/custom_facility atau facility_id nullable belum tersedia di Supabase. Jalankan pembaruan pada supabase/schema.sql di SQL Editor terlebih dahulu.';
+  }
+  return error?.message || 'Gagal menyimpan data laporan.';
 }
 
 export async function getFacility(id) {
@@ -76,14 +87,26 @@ async function removePhoto(path) {
   }
 }
 
-async function runDuplicateCheck({ user, facility, description, excludeReportId = null }) {
-  const { data: candidateRows } = await db
+async function runDuplicateCheck({
+  user,
+  facility,
+  customRoom = null,
+  customFacility = null,
+  description,
+  excludeReportId = null,
+}) {
+  let candidateQuery = db
     .from('reports')
     .select('*')
-    .eq('facility_id', facility.id)
     .filter('status', 'in', '(' + ACTIVE_STATUSES.join(',') + ')')
     .order('created_at', { ascending: false })
     .limit(Math.max(1, MAX_CANDIDATES));
+
+  candidateQuery = facility?.id
+    ? candidateQuery.eq('facility_id', facility.id)
+    : candidateQuery.is('facility_id', null);
+
+  const { data: candidateRows } = await candidateQuery;
 
   const candidates = (candidateRows || []).filter(
     (row) => !excludeReportId || row.id !== excludeReportId,
@@ -91,8 +114,11 @@ async function runDuplicateCheck({ user, facility, description, excludeReportId 
 
   const candidateIds = candidates.map((row) => row.id);
   const started = Date.now();
+  const facilityKey = facility?.id
+    ? String(facility.id)
+    : `custom:${customRoom || ''}|${customFacility || ''}`;
   const requestHash = createHash('sha256')
-    .update(`${user.id}|${facility.id}|${description}|${excludeReportId || ''}`)
+    .update(`${user.id}|${facilityKey}|${description}|${excludeReportId || ''}`)
     .digest('hex');
 
   if (candidates.length === 0) {
@@ -196,9 +222,43 @@ async function runDuplicateCheck({ user, facility, description, excludeReportId 
   };
 }
 
-export async function createReport({ user, facilityId, locationDetail, description, photo, idempotencyKey }) {
-  const facility = await getFacility(facilityId);
-  assert(facility && facility.is_active, 'Fasilitas tidak ditemukan atau sudah dinonaktifkan.');
+export async function createReport({
+  user,
+  facilityId,
+  customRoom = null,
+  customFacilityType = null,
+  customFacilityName = null,
+  locationDetail,
+  description,
+  photo,
+  idempotencyKey,
+}) {
+  const isCustom = String(facilityId || '') === '__other__';
+  let facility = null;
+  let cleanCustomRoom = null;
+  let cleanCustomFacility = null;
+
+  if (isCustom) {
+    cleanCustomRoom = normalizeText(customRoom);
+    assert(cleanCustomRoom.length > 0, 'Nama ruangan / lokasi wajib diisi.');
+    assert(cleanCustomRoom.length <= 120, 'Nama ruangan / lokasi maksimal 120 karakter.');
+
+    const rawType = normalizeText(customFacilityType);
+    assert(rawType.length > 0, 'Jenis fasilitas wajib dipilih.');
+
+    if (rawType === '__custom_facility__') {
+      cleanCustomFacility = normalizeText(customFacilityName);
+      assert(cleanCustomFacility.length > 0, 'Nama fasilitas wajib diisi.');
+      assert(cleanCustomFacility.length <= 150, 'Nama fasilitas maksimal 150 karakter.');
+    } else {
+      cleanCustomFacility = rawType.slice(0, 150);
+    }
+
+    facility = buildVirtualFacility(cleanCustomFacility, cleanCustomRoom);
+  } else {
+    facility = await getFacility(facilityId);
+    assert(facility && facility.is_active, 'Fasilitas tidak ditemukan atau sudah dinonaktifkan.');
+  }
 
   const key = /^[0-9a-f-]{36}$/i.test(String(idempotencyKey || ''))
     ? idempotencyKey
@@ -254,6 +314,8 @@ export async function createReport({ user, facilityId, locationDetail, descripti
   const check = await runDuplicateCheck({
     user,
     facility,
+    customRoom: cleanCustomRoom,
+    customFacility: cleanCustomFacility,
     description: cleanDescription,
   });
 
@@ -262,7 +324,9 @@ export async function createReport({ user, facilityId, locationDetail, descripti
     .insert({
       report_id: null,
       user_id: user.id,
-      facility_id: facility.id,
+      facility_id: facility.id || null,
+      custom_room: cleanCustomRoom,
+      custom_facility: cleanCustomFacility,
       matched_report_id: check.matchedReport?.id || null,
       candidate_ids: check.candidateIds,
       decision: check.decision,
@@ -279,7 +343,7 @@ export async function createReport({ user, facilityId, locationDetail, descripti
 
   if (checkError) {
     await removePhoto(path);
-    throw new Error(checkError.message);
+    throw new Error(schemaUpgradeError(checkError));
   }
 
   if (check.decision === 'DUPLIKAT_TERKONFIRMASI') {
@@ -311,7 +375,9 @@ export async function createReport({ user, facilityId, locationDetail, descripti
     .insert({
       ticket_no: ticketNo,
       reporter_id: user.id,
-      facility_id: facility.id,
+      facility_id: facility.id || null,
+      custom_room: cleanCustomRoom,
+      custom_facility: cleanCustomFacility,
       priority_id: null,
       location_detail: cleanLocation,
       description: cleanDescription,
@@ -330,7 +396,7 @@ export async function createReport({ user, facilityId, locationDetail, descripti
 
   if (insertError) {
     await removePhoto(path);
-    throw new Error(insertError.message);
+    throw new Error(schemaUpgradeError(insertError));
   }
 
   await db.from('duplicate_checks').update({ report_id: report.id }).eq('id', checkRow.id);
@@ -676,12 +742,16 @@ export async function recheckFailedChecks(limit = 5) {
   let flagged = 0;
 
   for (const report of reports || []) {
-    const facility = await getFacility(report.facility_id);
+    const facility = report.facility_id
+      ? await getFacility(report.facility_id)
+      : buildVirtualFacility(report.custom_facility, report.custom_room);
     if (!facility) continue;
 
     const check = await runDuplicateCheck({
       user: { id: report.reporter_id },
       facility,
+      customRoom: report.custom_room || null,
+      customFacility: report.custom_facility || null,
       description: report.description,
       excludeReportId: report.id,
     });
@@ -691,7 +761,9 @@ export async function recheckFailedChecks(limit = 5) {
       .insert({
         report_id: report.id,
         user_id: report.reporter_id,
-        facility_id: report.facility_id,
+        facility_id: report.facility_id || null,
+        custom_room: report.custom_room || null,
+        custom_facility: report.custom_facility || null,
         matched_report_id: check.matchedReport?.id || null,
         candidate_ids: check.candidateIds,
         decision: check.decision,

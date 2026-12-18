@@ -28,6 +28,9 @@ export async function createReportAction(formData) {
     const result = await createReport({
       user,
       facilityId: formData.get('facility_id'),
+      customRoom: formData.get('custom_room'),
+      customFacilityType: formData.get('custom_facility_type'),
+      customFacilityName: formData.get('custom_facility_name'),
       locationDetail: formData.get('location_detail'),
       description: formData.get('description'),
       photo: formData.get('photo'),

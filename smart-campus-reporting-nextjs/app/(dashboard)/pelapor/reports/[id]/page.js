@@ -73,7 +73,9 @@ export default async function PelaporReportDetail({ params, searchParams }) {
                 </div>
                 <h2 className="mt-2 text-xl font-black text-white">{report.facility?.name}</h2>
                 <p className="text-sm text-slate-200">
-                  {report.facility?.location?.name} · {report.facility?.location?.building}
+                  {[report.facility?.location?.name, report.facility?.location?.building]
+                    .filter(Boolean)
+                    .join(' · ')}
                 </p>
               </div>
             </div>
