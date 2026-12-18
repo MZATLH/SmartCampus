@@ -93,6 +93,10 @@ export function buildVirtualFacility(customFacility, customRoom) {
     name: customFacility || 'Fasilitas Lainnya',
     is_custom: true,
     category: { id: null, name: 'Lainnya' },
-    location: { id: null, name: customRoom || 'Ruangan Lainnya', building: '' },
+    location: {
+      id: null,
+      name: customRoom || 'Ruangan Lainnya',
+      building: '',
+    },
   };
 }

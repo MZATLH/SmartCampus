@@ -119,11 +119,17 @@ create table if not exists public.reports (
 create index if not exists reports_created_at_idx on public.reports (created_at desc);
 create index if not exists reports_status_idx on public.reports (status);
 create index if not exists reports_needs_review_idx on public.reports (needs_review);
-create index if not exists reports_reporter_id_idx on public.reports (reporter_id, created_at desc);
-create index if not exists reports_parent_id_idx on public.reports (parent_id) where parent_id is not null;
 create index if not exists reports_active_facility_idx
   on public.reports (facility_id)
   where status in ('pending', 'diproses');
+
+alter table public.reports alter column facility_id drop not null;
+alter table public.reports add column if not exists custom_room varchar(120);
+alter table public.reports add column if not exists custom_facility varchar(150);
+
+create index if not exists reports_active_custom_idx
+  on public.reports (created_at desc)
+  where facility_id is null and status in ('pending', 'diproses');
 
 create table if not exists public.report_supporters (
   id bigserial primary key,
@@ -133,9 +139,6 @@ create table if not exists public.report_supporters (
   created_at timestamptz not null default now(),
   unique (report_id, user_id)
 );
-
-create index if not exists report_supporters_user_idx
-  on public.report_supporters (user_id);
 
 create table if not exists public.duplicate_checks (
   id bigserial primary key,
@@ -162,17 +165,9 @@ create index if not exists duplicate_checks_facility_idx
 create index if not exists duplicate_checks_decision_idx
   on public.duplicate_checks (decision);
 
-alter table public.reports alter column facility_id drop not null;
-alter table public.reports add column if not exists custom_room varchar(120);
-alter table public.reports add column if not exists custom_facility varchar(150);
-
 alter table public.duplicate_checks alter column facility_id drop not null;
 alter table public.duplicate_checks add column if not exists custom_room varchar(120);
 alter table public.duplicate_checks add column if not exists custom_facility varchar(150);
-
-create index if not exists reports_active_custom_idx
-  on public.reports (created_at desc)
-  where facility_id is null and status in ('pending', 'diproses');
 
 create table if not exists public.feedback (
   id bigserial primary key,
@@ -216,8 +211,6 @@ create index if not exists notifications_status_retry_idx
   on public.notifications (status, next_retry_at);
 create index if not exists notifications_user_read_idx
   on public.notifications (user_id, read_at);
-create index if not exists notifications_user_created_idx
-  on public.notifications (user_id, created_at desc);
 
 create table if not exists public.report_subscriptions (
   id bigserial primary key,
@@ -304,11 +297,6 @@ begin
   end loop;
 end;
 $$;
-
-grant usage on schema public to service_role;
-grant all on all tables in schema public to service_role;
-grant all on all sequences in schema public to service_role;
-grant execute on all functions in schema public to service_role;
 
 -- ---------------------------------------------------------------------------
 -- Storage bucket privat untuk foto bukti

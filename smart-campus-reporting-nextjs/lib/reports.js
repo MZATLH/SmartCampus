@@ -1,7 +1,7 @@
 import 'server-only';
 import { createHash, randomUUID } from 'node:crypto';
 import { db, storageBucket } from './supabase';
-import { ACTIVE_STATUSES, NEXT_STATUSES, STATUSES, buildVirtualFacility } from './constants';
+import { ACTIVE_STATUSES, buildVirtualFacility, NEXT_STATUSES, STATUSES } from './constants';
 import { assessDuplicates } from './gemini';
 import {
   createNotification,
@@ -26,6 +26,17 @@ function assert(condition, message) {
   if (!condition) throw new Error(message);
 }
 
+function schemaUpgradeError(error) {
+  if (
+    error?.code === '42703' ||
+    error?.code === '23502' ||
+    /custom_room|custom_facility|facility_id/i.test(String(error?.message || ''))
+  ) {
+    return 'Kolom custom_room/custom_facility atau facility_id nullable belum tersedia di Supabase. Jalankan pembaruan pada supabase/schema.sql di SQL Editor terlebih dahulu.';
+  }
+  return error?.message || 'Gagal menyimpan data laporan.';
+}
+
 export async function getFacility(id) {
   const { data } = await db
     .from('facilities')
@@ -33,15 +44,6 @@ export async function getFacility(id) {
     .eq('id', id)
     .maybeSingle();
   return data;
-}
-
-function schemaUpgradeError(error) {
-  if (!error) return false;
-  return (
-    error.code === '42703' ||
-    error.code === '23502' ||
-    /custom_room|custom_facility|facility_id/i.test(error.message || '')
-  );
 }
 
 function facilityLabel(facility) {
@@ -112,9 +114,11 @@ async function runDuplicateCheck({
 
   const candidateIds = candidates.map((row) => row.id);
   const started = Date.now();
-  const scopeKey = facility?.id || `custom:${customRoom || ''}|${customFacility || ''}`;
+  const facilityKey = facility?.id
+    ? String(facility.id)
+    : `custom:${customRoom || ''}|${customFacility || ''}`;
   const requestHash = createHash('sha256')
-    .update(`${user.id}|${scopeKey}|${description}|${excludeReportId || ''}`)
+    .update(`${user.id}|${facilityKey}|${description}|${excludeReportId || ''}`)
     .digest('hex');
 
   if (candidates.length === 0) {
@@ -221,9 +225,9 @@ async function runDuplicateCheck({
 export async function createReport({
   user,
   facilityId,
-  customRoom = '',
-  customFacilityType = '',
-  customFacilityName = '',
+  customRoom = null,
+  customFacilityType = null,
+  customFacilityName = null,
   locationDetail,
   description,
   photo,
@@ -235,14 +239,20 @@ export async function createReport({
   let cleanCustomFacility = null;
 
   if (isCustom) {
-    cleanCustomRoom = normalizeText(customRoom).slice(0, 120);
-    assert(cleanCustomRoom.length > 0, 'Nama ruangan wajib diisi.');
+    cleanCustomRoom = normalizeText(customRoom);
+    assert(cleanCustomRoom.length > 0, 'Nama ruangan / lokasi wajib diisi.');
+    assert(cleanCustomRoom.length <= 120, 'Nama ruangan / lokasi maksimal 120 karakter.');
 
     const rawType = normalizeText(customFacilityType);
-    cleanCustomFacility = (
-      rawType === '__custom_facility__' ? normalizeText(customFacilityName) : rawType
-    ).slice(0, 150);
-    assert(cleanCustomFacility.length > 0, 'Jenis atau nama fasilitas wajib diisi.');
+    assert(rawType.length > 0, 'Jenis fasilitas wajib dipilih.');
+
+    if (rawType === '__custom_facility__') {
+      cleanCustomFacility = normalizeText(customFacilityName);
+      assert(cleanCustomFacility.length > 0, 'Nama fasilitas wajib diisi.');
+      assert(cleanCustomFacility.length <= 150, 'Nama fasilitas maksimal 150 karakter.');
+    } else {
+      cleanCustomFacility = rawType.slice(0, 150);
+    }
 
     facility = buildVirtualFacility(cleanCustomFacility, cleanCustomRoom);
   } else {
@@ -333,12 +343,7 @@ export async function createReport({
 
   if (checkError) {
     await removePhoto(path);
-    if (schemaUpgradeError(checkError)) {
-      throw new Error(
-        'Database belum diperbarui untuk fitur ruangan Lainnya. Jalankan SQL pembaruan dari supabase/schema.sql di Supabase SQL Editor.',
-      );
-    }
-    throw new Error(checkError.message);
+    throw new Error(schemaUpgradeError(checkError));
   }
 
   if (check.decision === 'DUPLIKAT_TERKONFIRMASI') {
@@ -391,12 +396,7 @@ export async function createReport({
 
   if (insertError) {
     await removePhoto(path);
-    if (schemaUpgradeError(insertError)) {
-      throw new Error(
-        'Database belum diperbarui untuk fitur ruangan Lainnya. Jalankan SQL pembaruan dari supabase/schema.sql di Supabase SQL Editor.',
-      );
-    }
-    throw new Error(insertError.message);
+    throw new Error(schemaUpgradeError(insertError));
   }
 
   await db.from('duplicate_checks').update({ report_id: report.id }).eq('id', checkRow.id);
@@ -744,9 +744,7 @@ export async function recheckFailedChecks(limit = 5) {
   for (const report of reports || []) {
     const facility = report.facility_id
       ? await getFacility(report.facility_id)
-      : report.custom_room || report.custom_facility
-        ? buildVirtualFacility(report.custom_facility, report.custom_room)
-        : null;
+      : buildVirtualFacility(report.custom_facility, report.custom_room);
     if (!facility) continue;
 
     const check = await runDuplicateCheck({

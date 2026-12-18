@@ -15,13 +15,22 @@ export default function CreateReportForm({ groups, facilityTypes = [], idempoten
   const [fileName, setFileName] = useState('');
 
   const isOtherRoom = facilityId === '__other__';
+  const isCustomFacility = isOtherRoom && customFacilityType === '__custom_facility__';
 
   const onFacilityChange = (event) => {
-    const next = event.target.value;
-    setFacilityId(next);
-    if (next !== '__other__') {
+    const value = event.target.value;
+    setFacilityId(value);
+    if (value !== '__other__') {
       setCustomRoom('');
       setCustomFacilityType('');
+      setCustomFacilityName('');
+    }
+  };
+
+  const onCustomFacilityTypeChange = (event) => {
+    const value = event.target.value;
+    setCustomFacilityType(value);
+    if (value !== '__custom_facility__') {
       setCustomFacilityName('');
     }
   };
@@ -83,7 +92,7 @@ export default function CreateReportForm({ groups, facilityTypes = [], idempoten
         </div>
 
         {isOtherRoom && (
-          <div className="space-y-4 rounded-xl border border-indigo-200 bg-indigo-50/40 p-4">
+          <div className="space-y-4 rounded-xl border border-slate-200 bg-slate-50/80 p-4">
             <div>
               <label htmlFor="custom_room" className="label">
                 Nama ruangan / lokasi <span className="text-rose-500">*</span>
@@ -97,10 +106,10 @@ export default function CreateReportForm({ groups, facilityTypes = [], idempoten
                 required
                 value={customRoom}
                 onChange={(event) => setCustomRoom(event.target.value)}
-                placeholder="mis. Ruang 1.5 Gedung D / Koridor Lantai 3"
+                placeholder="mis. Ruang Rapat Lt. 3 / Gedung B 204"
               />
-              <p className="mt-1 text-xs text-slate-500">
-                Ruangan yang dimasukkan tidak disimpan ke daftar pilihan dropdown.
+              <p className="mt-1.5 text-xs text-slate-500">
+                Ruangan yang dimasukkan hanya tercatat pada laporan ini dan tidak disimpan ke daftar dropdown.
               </p>
             </div>
 
@@ -114,23 +123,19 @@ export default function CreateReportForm({ groups, facilityTypes = [], idempoten
                 className="input"
                 required
                 value={customFacilityType}
-                onChange={(event) => {
-                  const next = event.target.value;
-                  setCustomFacilityType(next);
-                  if (next !== '__custom_facility__') setCustomFacilityName('');
-                }}
+                onChange={onCustomFacilityTypeChange}
               >
                 <option value="">Pilih jenis fasilitas</option>
-                {facilityTypes.map((name) => (
-                  <option key={name} value={name}>
-                    {name}
+                {facilityTypes.map((type) => (
+                  <option key={type} value={type}>
+                    {type}
                   </option>
                 ))}
                 <option value="__custom_facility__">Lainnya (ketik nama fasilitas)</option>
               </select>
             </div>
 
-            {customFacilityType === '__custom_facility__' && (
+            {isCustomFacility && (
               <div>
                 <label htmlFor="custom_facility_name" className="label">
                   Nama fasilitas <span className="text-rose-500">*</span>
@@ -144,7 +149,7 @@ export default function CreateReportForm({ groups, facilityTypes = [], idempoten
                   required
                   value={customFacilityName}
                   onChange={(event) => setCustomFacilityName(event.target.value)}
-                  placeholder="mis. Kipas Angin / Dispenser / Stop Kontak"
+                  placeholder="mis. Stopkontak, Papan Tulis, Pintu"
                 />
               </div>
             )}
@@ -162,11 +167,7 @@ export default function CreateReportForm({ groups, facilityTypes = [], idempoten
             maxLength={255}
             className="input"
             required
-            placeholder={
-              isOtherRoom
-                ? 'mis. Pojok kanan dekat pintu masuk / dekat jendela'
-                : 'mis. Lantai 2, dekat lift sayap timur'
-            }
+            placeholder="mis. Lantai 2, dekat lift sayap timur"
           />
         </div>
 
