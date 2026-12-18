@@ -77,7 +77,7 @@ export async function getStatistics({ from = '', to = '', categoryId = '', locat
   let reportQuery = db
     .from('reports')
     .select(
-      'id, status, created_at, completed_at, needs_review, reviewed_at, parent_id, priority_id, facility:facilities(*, category:facility_categories(*), location:locations(*)), feedback:feedback(rating), priority:priorities(name)',
+      'id, status, created_at, completed_at, needs_review, reviewed_at, parent_id, priority_id, custom_room, custom_facility, facility:facilities(*, category:facility_categories(*), location:locations(*)), feedback:feedback(rating), priority:priorities(name)',
     )
     .order('created_at');
 
@@ -92,13 +92,15 @@ export async function getStatistics({ from = '', to = '', categoryId = '', locat
     checkQuery = checkQuery.filter('facility_id', 'in', values);
   }
 
-  const [{ data: reportRows }, { data: checkRows }] = await Promise.all([
+  const [{ data: reportRows }, { data: checkRows }, { data: supporterRows }] = await Promise.all([
     reportQuery,
     checkQuery,
+    db.from('report_supporters').select('id, report_id, created_at'),
   ]);
 
   let reports = reportRows || [];
   let checks = checkRows || [];
+  let supporters = supporterRows || [];
 
   if (from || to) {
     const lower = from ? startOfDay(from) : null;
@@ -117,16 +119,7 @@ export async function getStatistics({ from = '', to = '', categoryId = '', locat
       if (upper !== null && time > upper) return false;
       return true;
     });
-  }
 
-  const { data: supporterRows } = await db
-    .from('report_supporters')
-    .select('id, report_id, created_at');
-  let supporters = supporterRows || [];
-
-  if (from || to) {
-    const lower = from ? startOfDay(from) : null;
-    const upper = to ? endOfDay(to) : null;
     supporters = supporters.filter((row) => {
       const time = new Date(row.created_at).getTime();
       if (lower !== null && time < lower) return false;
@@ -190,8 +183,14 @@ export async function getStatistics({ from = '', to = '', categoryId = '', locat
     return sort ? rows.sort((a, b) => b.total - a.total) : rows;
   };
 
-  const perCategory = groupCount((row) => row.facility?.category?.name, 'Tanpa kategori');
-  const perLocation = groupCount((row) => row.facility?.location?.name, 'Tanpa lokasi');
+  const perCategory = groupCount(
+    (row) => row.facility?.category?.name || (row.custom_facility ? 'Lainnya' : null),
+    'Tanpa kategori',
+  );
+  const perLocation = groupCount(
+    (row) => row.facility?.location?.name || row.custom_room,
+    'Tanpa lokasi',
+  );
   const priorityCounts = groupCount((row) => row.priority?.name, 'Belum ditetapkan', false);
 
   const months = buildMonths(reports);

@@ -14,11 +14,14 @@ export default async function PelaporDashboard({ searchParams }) {
   const user = await requireUser('pelapor');
   const query = (await searchParams) || {};
 
-  const { data: mine } = await db
-    .from('reports')
-    .select('*')
-    .eq('reporter_id', user.id)
-    .order('created_at', { ascending: false });
+  const [{ data: mine }, { data: supportRows }] = await Promise.all([
+    db
+      .from('reports')
+      .select('*')
+      .eq('reporter_id', user.id)
+      .order('created_at', { ascending: false }),
+    db.from('report_supporters').select('report_id').eq('user_id', user.id),
+  ]);
 
   const reports = mine || [];
   const total = reports.length;
@@ -26,24 +29,28 @@ export default async function PelaporDashboard({ searchParams }) {
   const resolved = reports.filter((row) => ['selesai', 'closed'].includes(row.status)).length;
   const merged = reports.filter((row) => row.status === 'digabung').length;
 
-  const { data: supportRows } = await db
-    .from('report_supporters')
-    .select('report_id')
-    .eq('user_id', user.id);
-
   const supportedIds = [...new Set((supportRows || []).map((row) => row.report_id))];
   const supported = supportedIds.length;
 
-  const { data: supportedRows } = supportedIds.length
-    ? await db
-        .from('reports')
-        .select('*')
-        .filter('id', 'in', '(' + supportedIds.join(',') + ')')
-        .order('created_at', { ascending: false })
-        .limit(4)
-    : { data: [] };
+  const latestSlice = reports.slice(0, 5);
+  const [{ data: supportedRows }, hydratedLatest, countedLatest] = await Promise.all([
+    supportedIds.length
+      ? db
+          .from('reports')
+          .select('*')
+          .filter('id', 'in', '(' + supportedIds.join(',') + ')')
+          .order('created_at', { ascending: false })
+          .limit(4)
+      : Promise.resolve({ data: [] }),
+    hydrateReports(latestSlice),
+    attachSupporterCounts(latestSlice),
+  ]);
 
-  const latest = await attachSupporterCounts(await hydrateReports(reports.slice(0, 5)));
+  const countMap = new Map(countedLatest.map((row) => [row.id, row.supporters_count || 0]));
+  const latest = hydratedLatest.map((row) => ({
+    ...row,
+    supporters_count: countMap.get(row.id) || 0,
+  }));
   const supportedReports = await hydrateReports(supportedRows || []);
 
   const statusCounts = Object.fromEntries(

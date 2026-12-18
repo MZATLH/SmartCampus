@@ -1,7 +1,7 @@
 'use server';
 
 import bcrypt from 'bcryptjs';
-import { revalidatePath } from 'next/cache';
+import { revalidatePath, revalidateTag } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { requireUser } from '@/lib/auth';
 import { db } from '@/lib/supabase';
@@ -166,6 +166,7 @@ export async function createCategoryAction(formData) {
   const { error } = await db.from('facility_categories').insert({ name });
   if (error) go('/superadmin/master', 'error', `Kategori gagal ditambahkan: ${fail(error)}`);
 
+  revalidateTag('master-data');
   revalidatePath('/', 'layout');
   go('/superadmin/master', 'success', 'Kategori berhasil ditambahkan.');
 }
@@ -179,6 +180,7 @@ export async function updateCategoryAction(formData) {
   const { error } = await db.from('facility_categories').update({ name }).eq('id', id);
   if (error) go('/superadmin/master', 'error', `Kategori gagal diperbarui: ${fail(error)}`);
 
+  revalidateTag('master-data');
   revalidatePath('/', 'layout');
   go('/superadmin/master', 'success', 'Kategori berhasil diperbarui.');
 }
@@ -203,6 +205,7 @@ export async function deleteCategoryAction(formData) {
   const { error } = await db.from('facility_categories').delete().eq('id', id);
   if (error) go('/superadmin/master', 'error', `Kategori gagal dihapus: ${fail(error)}`);
 
+  revalidateTag('master-data');
   revalidatePath('/', 'layout');
   go('/superadmin/master', 'success', 'Kategori berhasil dihapus.');
 }
@@ -216,6 +219,7 @@ export async function createLocationAction(formData) {
   const { error } = await db.from('locations').insert({ name, building });
   if (error) go('/superadmin/master', 'error', `Lokasi gagal ditambahkan: ${fail(error)}`);
 
+  revalidateTag('master-data');
   revalidatePath('/', 'layout');
   go('/superadmin/master', 'success', 'Lokasi berhasil ditambahkan.');
 }
@@ -230,6 +234,7 @@ export async function updateLocationAction(formData) {
   const { error } = await db.from('locations').update({ name, building }).eq('id', id);
   if (error) go('/superadmin/master', 'error', `Lokasi gagal diperbarui: ${fail(error)}`);
 
+  revalidateTag('master-data');
   revalidatePath('/', 'layout');
   go('/superadmin/master', 'success', 'Lokasi berhasil diperbarui.');
 }
@@ -254,6 +259,7 @@ export async function deleteLocationAction(formData) {
   const { error } = await db.from('locations').delete().eq('id', id);
   if (error) go('/superadmin/master', 'error', `Lokasi gagal dihapus: ${fail(error)}`);
 
+  revalidateTag('master-data');
   revalidatePath('/', 'layout');
   go('/superadmin/master', 'success', 'Lokasi berhasil dihapus.');
 }
@@ -277,6 +283,7 @@ export async function createFacilityAction(formData) {
 
   if (error) go('/superadmin/master', 'error', `Fasilitas gagal ditambahkan: ${fail(error)}`);
 
+  revalidateTag('master-data');
   revalidatePath('/', 'layout');
   go('/superadmin/master', 'success', 'Fasilitas berhasil ditambahkan.');
 }
@@ -304,6 +311,7 @@ export async function updateFacilityAction(formData) {
 
   if (error) go('/superadmin/master', 'error', `Fasilitas gagal diperbarui: ${fail(error)}`);
 
+  revalidateTag('master-data');
   revalidatePath('/', 'layout');
   go('/superadmin/master', 'success', 'Fasilitas berhasil diperbarui.');
 }
@@ -342,6 +350,7 @@ export async function deleteFacilityAction(formData) {
   const { error } = await db.from('facilities').delete().eq('id', id);
   if (error) go('/superadmin/master', 'error', `Fasilitas gagal dihapus: ${fail(error)}`);
 
+  revalidateTag('master-data');
   revalidatePath('/', 'layout');
   go('/superadmin/master', 'success', 'Fasilitas berhasil dihapus.');
 }

@@ -11,8 +11,12 @@ function clip(value, max) {
 function buildPayload(facilityLabel, newDescription, candidates) {
   const candidateText = candidates
     .map((report, index) => {
+      const customInfo =
+        report.custom_facility || report.custom_room
+          ? ` | fasilitas=${clip(report.custom_facility, 100)} | ruangan=${clip(report.custom_room, 100)}`
+          : '';
       return [
-        `#${index + 1} | id=${report.id} | tanggal=${String(report.created_at || '').slice(0, 10)} | status=${report.status} | prioritas=${report.priority || 'belum ditetapkan'} | detail lokasi=${clip(report.location_detail, 160)}`,
+        `#${index + 1} | id=${report.id} | tanggal=${String(report.created_at || '').slice(0, 10)} | status=${report.status} | prioritas=${report.priority || 'belum ditetapkan'}${customInfo} | detail lokasi=${clip(report.location_detail, 160)}`,
         `Deskripsi: ${clip(report.description, 700)}`,
       ].join('\n');
     })

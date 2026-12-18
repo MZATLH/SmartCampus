@@ -85,3 +85,14 @@ export function nextStatuses(status) {
 export function decisionLabel(decision) {
   return DECISIONS[decision]?.label ?? decision;
 }
+
+export function buildVirtualFacility(customFacility, customRoom) {
+  if (!customFacility && !customRoom) return null;
+  return {
+    id: null,
+    name: customFacility || 'Fasilitas Lainnya',
+    is_custom: true,
+    category: { id: null, name: 'Lainnya' },
+    location: { id: null, name: customRoom || 'Ruangan Lainnya', building: '' },
+  };
+}

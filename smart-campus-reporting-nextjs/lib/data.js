@@ -1,6 +1,7 @@
 import 'server-only';
+import { unstable_cache } from 'next/cache';
 import { db } from './supabase';
-import { ACTIVE_STATUSES } from './constants';
+import { ACTIVE_STATUSES, buildVirtualFacility } from './constants';
 
 function inFilter(query, column, values) {
   const list = (values || []).filter((value) => value !== null && value !== undefined && value !== '');
@@ -27,37 +28,58 @@ function cleanSearch(value) {
     .trim();
 }
 
-export async function getRoles() {
-  const { data } = await db.from('roles').select('*').order('level');
-  return data || [];
-}
+export const getRoles = unstable_cache(
+  async () => {
+    const { data } = await db.from('roles').select('*').order('level');
+    return data || [];
+  },
+  ['master-roles'],
+  { revalidate: 300, tags: ['master-data'] },
+);
 
-export async function getCategories() {
-  const { data } = await db.from('facility_categories').select('*').order('name');
-  return data || [];
-}
+export const getCategories = unstable_cache(
+  async () => {
+    const { data } = await db.from('facility_categories').select('*').order('name');
+    return data || [];
+  },
+  ['master-categories'],
+  { revalidate: 300, tags: ['master-data'] },
+);
 
-export async function getLocations() {
-  const { data } = await db.from('locations').select('*').order('name');
-  return data || [];
-}
+export const getLocations = unstable_cache(
+  async () => {
+    const { data } = await db.from('locations').select('*').order('name');
+    return data || [];
+  },
+  ['master-locations'],
+  { revalidate: 300, tags: ['master-data'] },
+);
+
+const getAllFacilitiesCached = unstable_cache(
+  async () => {
+    const { data } = await db
+      .from('facilities')
+      .select('*, category:facility_categories(*), location:locations(*)')
+      .order('name');
+    return data || [];
+  },
+  ['master-facilities'],
+  { revalidate: 300, tags: ['master-data'] },
+);
 
 export async function getFacilities({ activeOnly = false } = {}) {
-  let query = db
-    .from('facilities')
-    .select('*, category:facility_categories(*), location:locations(*)')
-    .order('name');
-
-  if (activeOnly) query = query.eq('is_active', true);
-
-  const { data } = await query;
-  return data || [];
+  const all = await getAllFacilitiesCached();
+  return activeOnly ? all.filter((item) => item.is_active) : all;
 }
 
-export async function getPriorities() {
-  const { data } = await db.from('priorities').select('*').order('weight');
-  return data || [];
-}
+export const getPriorities = unstable_cache(
+  async () => {
+    const { data } = await db.from('priorities').select('*').order('weight');
+    return data || [];
+  },
+  ['master-priorities'],
+  { revalidate: 300, tags: ['master-data'] },
+);
 
 export async function getUserById(id) {
   const { data } = await db
@@ -136,7 +158,9 @@ export async function hydrateReports(rows) {
 
   return rows.map((row) => ({
     ...row,
-    facility: maps.facilityMap.get(row.facility_id) || null,
+    facility:
+      maps.facilityMap.get(row.facility_id) ||
+      buildVirtualFacility(row.custom_facility, row.custom_room),
     reporter: maps.userMap.get(row.reporter_id) || null,
     priority: maps.priorityMap.get(row.priority_id) || null,
     parent: maps.parentMap.get(row.parent_id) || null,
@@ -204,18 +228,20 @@ export async function getReportBundle(report) {
       report.suspected_parent_id ? getReportById(report.suspected_parent_id) : Promise.resolve(null),
     ]);
 
-  const mergedReports = await hydrateReports(merged.data || []);
   const checkRows = checks.data || [];
-
   const matchedIds = [...new Set(checkRows.map((row) => row.matched_report_id).filter(Boolean))];
-  let matchedMap = new Map();
-  if (matchedIds.length) {
-    const { data } = await db
-      .from('reports')
-      .select('id, ticket_no, status')
-      .filter('id', 'in', '(' + matchedIds.join(',') + ')');
-    matchedMap = new Map((data || []).map((row) => [row.id, row]));
-  }
+
+  const [mergedReports, matchedRes] = await Promise.all([
+    hydrateReports(merged.data || []),
+    matchedIds.length
+      ? db
+          .from('reports')
+          .select('id, ticket_no, status')
+          .filter('id', 'in', '(' + matchedIds.join(',') + ')')
+      : Promise.resolve({ data: [] }),
+  ]);
+
+  const matchedMap = new Map((matchedRes.data || []).map((row) => [row.id, row]));
 
   return {
     ...report,
@@ -255,7 +281,7 @@ async function applyCommonFilters(query, filters) {
         facilityIds = [...new Set([...facilityIds, ...(byLocation || []).map((row) => row.id)])];
       }
 
-      let clause = `ticket_no.ilike.%${search}%,description.ilike.%${search}%,location_detail.ilike.%${search}%`;
+      let clause = `ticket_no.ilike.%${search}%,description.ilike.%${search}%,location_detail.ilike.%${search}%,custom_room.ilike.%${search}%,custom_facility.ilike.%${search}%`;
       if (facilityIds.length) clause += `,facility_id.in.(${facilityIds.join(',')})`;
 
       query = query.or(clause);
@@ -328,8 +354,17 @@ export async function getReportsPage(filters = {}, { page = 1, perPage = 10 } = 
     .order('created_at', { ascending: false })
     .range(from, from + perPage - 1);
 
-  let items = await hydrateReports(data || []);
-  items = await attachSupporterCounts(items);
+  const rows = data || [];
+  const [hydrated, withCounts] = await Promise.all([
+    hydrateReports(rows),
+    attachSupporterCounts(rows),
+  ]);
+
+  const countMap = new Map(withCounts.map((row) => [row.id, row.supporters_count || 0]));
+  const items = hydrated.map((row) => ({
+    ...row,
+    supporters_count: countMap.get(row.id) || 0,
+  }));
 
   return { items, total: count || 0, page, perPage };
 }
@@ -393,7 +428,8 @@ export async function getDuplicateCheck(id) {
 
   return {
     ...data,
-    facility: facilityRes.data || null,
+    facility:
+      facilityRes.data || buildVirtualFacility(data.custom_facility, data.custom_room),
     matchedReport: matchedRes || null,
   };
 }
@@ -443,7 +479,9 @@ export async function getDuplicateChecksPage(filters = {}, { page = 1, perPage =
   return {
     items: rows.map((row) => ({
       ...row,
-      facility: facilityMap.get(row.facility_id) || null,
+      facility:
+        facilityMap.get(row.facility_id) ||
+        buildVirtualFacility(row.custom_facility, row.custom_room),
       user: userMap.get(row.user_id) || null,
       report: reportMap.get(row.report_id) || null,
       matchedReport: reportMap.get(row.matched_report_id) || null,

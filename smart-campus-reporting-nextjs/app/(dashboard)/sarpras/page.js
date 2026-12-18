@@ -4,7 +4,7 @@ import Icon from '@/components/Icon';
 import StatusBadge from '@/components/StatusBadge';
 import { requireUser } from '@/lib/auth';
 import { db } from '@/lib/supabase';
-import { attachSupporterCounts, hydrateReports } from '@/lib/data';
+import { attachSupporterCounts, getPriorities, hydrateReports } from '@/lib/data';
 
 export const metadata = { title: 'Dashboard Sarpras' };
 
@@ -17,29 +17,41 @@ export default async function SarprasDashboard({ searchParams }) {
   await requireUser('sarpras');
   const params = (await searchParams) || {};
 
-  const [{ data: rows }, { data: priorityRows }] = await Promise.all([
+  const [{ data: rows }, priorityRows] = await Promise.all([
     db.from('reports').select('*').order('created_at', { ascending: false }),
-    db.from('priorities').select('name').order('weight'),
+    getPriorities(),
   ]);
 
-  const reports = await hydrateReports(rows || []);
-  const pending = reports.filter((row) => row.status === 'pending').length;
-  const processing = reports.filter((row) => row.status === 'diproses').length;
-  const needsReview = reports.filter((row) => row.needs_review && row.status === 'pending').length;
-  const unassigned = reports.filter((row) => row.status === 'pending' && !row.priority_id).length;
+  const allReports = rows || [];
+  const pending = allReports.filter((row) => row.status === 'pending').length;
+  const processing = allReports.filter((row) => row.status === 'diproses').length;
+  const needsReview = allReports.filter((row) => row.needs_review && row.status === 'pending').length;
+  const unassigned = allReports.filter((row) => row.status === 'pending' && !row.priority_id).length;
   const monthStart = startOfMonth();
-  const completedThisMonth = reports.filter(
+  const completedThisMonth = allReports.filter(
     (row) => row.completed_at && row.completed_at >= monthStart,
   ).length;
 
-  const reviewPreview = reports.filter((row) => row.needs_review && row.status === 'pending').slice(0, 5);
-  const latest = await attachSupporterCounts(reports.slice(0, 6));
+  const reviewRaw = allReports.filter((row) => row.needs_review && row.status === 'pending').slice(0, 5);
+  const latestRaw = allReports.slice(0, 6);
 
-  const activeReports = reports.filter((row) => ['pending', 'diproses'].includes(row.status));
+  const [reviewPreview, hydratedLatest, countedLatest] = await Promise.all([
+    hydrateReports(reviewRaw),
+    hydrateReports(latestRaw),
+    attachSupporterCounts(latestRaw),
+  ]);
+
+  const countMap = new Map(countedLatest.map((row) => [row.id, row.supporters_count || 0]));
+  const latest = hydratedLatest.map((row) => ({
+    ...row,
+    supporters_count: countMap.get(row.id) || 0,
+  }));
+
+  const activeReports = allReports.filter((row) => ['pending', 'diproses'].includes(row.status));
   const priorityCounts = (priorityRows || [])
     .map((priority) => [
       priority.name,
-      activeReports.filter((row) => row.priority?.name === priority.name).length,
+      activeReports.filter((row) => row.priority_id === priority.id).length,
     ])
     .filter(([, count]) => count > 0);
 

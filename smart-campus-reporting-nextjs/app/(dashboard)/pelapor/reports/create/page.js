@@ -26,6 +26,9 @@ export default async function CreateReportPage({ searchParams }) {
   }
 
   const groups = [...groupMap.entries()].map(([name, items]) => ({ name, items }));
+  const facilityTypes = [...new Set(facilities.map((facility) => facility.name).filter(Boolean))].sort(
+    (a, b) => a.localeCompare(b),
+  );
   const maxPhotoMb = Math.round((Number(process.env.REPORT_MAX_PHOTO_KB || 5120) / 1024) * 10) / 10;
   const idempotencyKey = globalThis.crypto.randomUUID();
 
@@ -43,6 +46,7 @@ export default async function CreateReportPage({ searchParams }) {
       <div className="mx-auto max-w-3xl">
         <CreateReportForm
           groups={groups}
+          facilityTypes={facilityTypes}
           idempotencyKey={idempotencyKey}
           maxPhotoMb={maxPhotoMb}
         />

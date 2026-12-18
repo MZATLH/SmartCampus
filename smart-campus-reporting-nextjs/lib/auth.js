@@ -1,4 +1,5 @@
 import 'server-only';
+import { cache } from 'react';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { SignJWT, jwtVerify } from 'jose';
@@ -75,7 +76,7 @@ function shapeUser(row) {
   };
 }
 
-export async function getCurrentUser() {
+export const getCurrentUser = cache(async function getCurrentUser() {
   const payload = await getSessionPayload();
   if (!payload?.sub) return null;
 
@@ -88,7 +89,7 @@ export async function getCurrentUser() {
   assertDb(error, 'Gagal memeriksa akun di Supabase.');
   if (!data || !data.is_active) return null;
   return shapeUser(data);
-}
+});
 
 export async function requireUser(role = null) {
   const user = await getCurrentUser();

@@ -4,11 +4,27 @@ import { useState } from 'react';
 import Icon from './Icon';
 import { createReportAction } from '@/app/actions/reports';
 
-export default function CreateReportForm({ groups, idempotencyKey, maxPhotoMb }) {
+export default function CreateReportForm({ groups, facilityTypes = [], idempotencyKey, maxPhotoMb }) {
+  const [facilityId, setFacilityId] = useState('');
+  const [customRoom, setCustomRoom] = useState('');
+  const [customFacilityType, setCustomFacilityType] = useState('');
+  const [customFacilityName, setCustomFacilityName] = useState('');
   const [description, setDescription] = useState('');
   const [preview, setPreview] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [fileName, setFileName] = useState('');
+
+  const isOtherRoom = facilityId === '__other__';
+
+  const onFacilityChange = (event) => {
+    const next = event.target.value;
+    setFacilityId(next);
+    if (next !== '__other__') {
+      setCustomRoom('');
+      setCustomFacilityType('');
+      setCustomFacilityName('');
+    }
+  };
 
   const onPhotoChange = (event) => {
     const file = event.target.files?.[0];
@@ -42,7 +58,14 @@ export default function CreateReportForm({ groups, idempotencyKey, maxPhotoMb })
           <label htmlFor="facility_id" className="label">
             Fasilitas <span className="text-rose-500">*</span>
           </label>
-          <select id="facility_id" name="facility_id" className="input" required defaultValue="">
+          <select
+            id="facility_id"
+            name="facility_id"
+            className="input"
+            required
+            value={facilityId}
+            onChange={onFacilityChange}
+          >
             <option value="">Pilih fasilitas</option>
             {groups.map((group) => (
               <optgroup key={group.name} label={group.name}>
@@ -53,8 +76,80 @@ export default function CreateReportForm({ groups, idempotencyKey, maxPhotoMb })
                 ))}
               </optgroup>
             ))}
+            <optgroup label="Lainnya">
+              <option value="__other__">Lainnya — Ruangan tidak ada di daftar</option>
+            </optgroup>
           </select>
         </div>
+
+        {isOtherRoom && (
+          <div className="space-y-4 rounded-xl border border-indigo-200 bg-indigo-50/40 p-4">
+            <div>
+              <label htmlFor="custom_room" className="label">
+                Nama ruangan / lokasi <span className="text-rose-500">*</span>
+              </label>
+              <input
+                id="custom_room"
+                name="custom_room"
+                type="text"
+                maxLength={120}
+                className="input"
+                required
+                value={customRoom}
+                onChange={(event) => setCustomRoom(event.target.value)}
+                placeholder="mis. Ruang 1.5 Gedung D / Koridor Lantai 3"
+              />
+              <p className="mt-1 text-xs text-slate-500">
+                Ruangan yang dimasukkan tidak disimpan ke daftar pilihan dropdown.
+              </p>
+            </div>
+
+            <div>
+              <label htmlFor="custom_facility_type" className="label">
+                Jenis fasilitas <span className="text-rose-500">*</span>
+              </label>
+              <select
+                id="custom_facility_type"
+                name="custom_facility_type"
+                className="input"
+                required
+                value={customFacilityType}
+                onChange={(event) => {
+                  const next = event.target.value;
+                  setCustomFacilityType(next);
+                  if (next !== '__custom_facility__') setCustomFacilityName('');
+                }}
+              >
+                <option value="">Pilih jenis fasilitas</option>
+                {facilityTypes.map((name) => (
+                  <option key={name} value={name}>
+                    {name}
+                  </option>
+                ))}
+                <option value="__custom_facility__">Lainnya (ketik nama fasilitas)</option>
+              </select>
+            </div>
+
+            {customFacilityType === '__custom_facility__' && (
+              <div>
+                <label htmlFor="custom_facility_name" className="label">
+                  Nama fasilitas <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  id="custom_facility_name"
+                  name="custom_facility_name"
+                  type="text"
+                  maxLength={150}
+                  className="input"
+                  required
+                  value={customFacilityName}
+                  onChange={(event) => setCustomFacilityName(event.target.value)}
+                  placeholder="mis. Kipas Angin / Dispenser / Stop Kontak"
+                />
+              </div>
+            )}
+          </div>
+        )}
 
         <div>
           <label htmlFor="location_detail" className="label">
@@ -67,7 +162,11 @@ export default function CreateReportForm({ groups, idempotencyKey, maxPhotoMb })
             maxLength={255}
             className="input"
             required
-            placeholder="mis. Lantai 2, dekat lift sayap timur"
+            placeholder={
+              isOtherRoom
+                ? 'mis. Pojok kanan dekat pintu masuk / dekat jendela'
+                : 'mis. Lantai 2, dekat lift sayap timur'
+            }
           />
         </div>
 
